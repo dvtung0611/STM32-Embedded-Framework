@@ -259,6 +259,12 @@ I2C_FunctionStatus_t I2C_POSConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 }
 
 
+uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx)
+{
+    return (pI2Cx->SR2 >> I2C_SR2_BUSY_Pos) & 1U;
+}
+
+
 static inline void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx)
 {
     pI2Cx->CR1 |= (1U << I2C_CR1_START_Pos);

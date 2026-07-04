@@ -492,6 +492,21 @@ I2C_FunctionStatus_t I2C_POSConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
 
 
 /**
+ * @brief Check the BUSY status of the I2C bus.
+ * 
+ * @param pI2Cx Pointer to the I2C peripheral.
+ * 
+ * @return - 1: Communication is ongoing on the bus.
+ *         - 0: No communication on the bus.
+ * 
+ * @note
+ * The BUSY flag is updated by hardware, even when the
+ * I2C peripheral is disabled (PE = 0).
+ */
+uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
+
+
+/**
  * @brief  Send data to an I2C slave device in Master mode (Polling)
  * @param  pI2C_Handle: Pointer to the I2C handle structure.
  * @param  pTxBuffer: Pointer to the transmit buffer.
