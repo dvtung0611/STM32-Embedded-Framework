@@ -349,7 +349,7 @@ static inline void I2C_ClearAFFlag(I2C_RegDef_t *pI2Cx)
 }
 
 
-I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, uint8_t Sr)
+I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
     if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
@@ -377,14 +377,14 @@ I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxB
     while (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_FLAG_BTF) == CLEAR);
     
     // Stop phase
-    if (Sr == I2C_REPEATED_START_DISABLE)
+    if (Sr == I2C_SR_DISABLE)
         I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
 
     return I2C_FUNC_STATUS_OK;
 }
 
 
-I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, uint8_t Sr)
+I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
     if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
@@ -403,7 +403,7 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
             return I2C_FUNC_STATUS_ERROR;
 
         // Stop phase
-        if (Sr == I2C_REPEATED_START_DISABLE)
+        if (Sr == I2C_SR_DISABLE)
             I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
 
         // Wait for RxNE = 1
@@ -427,7 +427,7 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
         while (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_FLAG_BTF) == CLEAR);
 
         // Stop phase
-        if (Sr == I2C_REPEATED_START_DISABLE)
+        if (Sr == I2C_SR_DISABLE)
             I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
 
         // Read data N - 1 and N
@@ -471,7 +471,7 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
         while (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_FLAG_BTF) == CLEAR);
 
         // Stop phase
-        if (Sr == I2C_REPEATED_START_DISABLE)
+        if (Sr == I2C_SR_DISABLE)
             I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
 
         // Read data N - 1 and N
@@ -487,4 +487,16 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
         I2C_ACKConfig(pI2C_Handle->pI2Cx, ENABLE);
     
     return I2C_FUNC_STATUS_OK;
+}
+
+
+I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
+{
+
+}
+
+
+I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
+{
+    
 }

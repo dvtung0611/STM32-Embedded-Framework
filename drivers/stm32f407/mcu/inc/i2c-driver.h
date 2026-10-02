@@ -265,13 +265,13 @@ typedef enum
 
 
 /**
- * @I2C_REPEATED_START
+ * @I2C_SR (REPEATED START)
  */
 typedef enum
 {
-    I2C_REPEATED_START_DISABLE = 0U,
-    I2C_REPEATED_START_ENABLE
-} I2C_RepeatedStart_t;
+    I2C_SR_DISABLE = 0U,
+    I2C_SR_ENABLE
+} I2C_SR_t;
 
 
 /**
@@ -284,6 +284,17 @@ typedef enum
     I2C_FUNC_STATUS_ERROR,
     I2C_FUNC_STATUS_INVALID_PARAMETER
 } I2C_FunctionStatus_t;
+
+
+/**
+ * @I2C_APP_STATE
+ */
+typedef enum
+{
+    I2C_READY = 0U,
+    I2C_BUSY_IN_TX,
+    I2C_BUSY_IN_RX,
+} I2C_AppState_t;
 
 
 /* =================================================== STRUCTURES =================================================== */
@@ -317,6 +328,15 @@ typedef struct
 {
     I2C_RegDef_t *pI2Cx;        /*!< Pointer to I2C peripheral (I2C1, I2C2,...) */
     I2C_Config_t I2C_Config;    /*!< I2C configuration settings */
+
+    uint8_t *pTxBuffer;         /*!< Tx bufer address */
+    uint8_t *pRxBuffer;         /*!< Rx bufer address */
+    uint32_t TxLen;             /*!< To store Tx len */
+    uint32_t RxLen;             /*!< To store Rx len */
+    I2C_AppState_t TxRxState;   /*!< To store communication state */
+    uint8_t DevAddr;            /*!< Slave/Device address */
+    uint32_t RxSize;            /*!< Rx size */
+    uint8_t Sr;                 /*!< repeated start value */
 } I2C_Handle_t;
 
 
@@ -513,8 +533,8 @@ uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
  * @param  DataLength: Number of bytes to transmit.
  * @param  SlaveAddress: 7-bit slave address.
  * @param  Sr: Repeated START control.
- *         - I2C_REPEATED_START_ENABLE  : Keep the bus busy (no STOP generated)
- *         - I2C_REPEATED_START_DISABLE : Generate STOP after transmission
+ *         - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *         - I2C_SR_DISABLE : Generate STOP after transmission
  * 
  * @return I2C_FunctionStatus_t
  *         - I2C_FUNC_STATUS_OK
@@ -525,7 +545,7 @@ uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
  * This function transmits data in polling mode and follows the
  * transmission sequence recommended in the STM32 RM0090 Reference Manual
  */
-I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, uint8_t Sr);
+I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
 
 
 /**
@@ -535,8 +555,8 @@ I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxB
  * @param  DataLength: Number of bytes to receive.
  * @param  SlaveAddress: 7-bit slave address.
  * @param  Sr: Repeated START control.
- *         - I2C_REPEATED_START_ENABLE  : Keep the bus busy (no STOP generated)
- *         - I2C_REPEATED_START_DISABLE : Generate STOP after reception
+ *         - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *         - I2C_SR_DISABLE : Generate STOP after transmission
  * 
  * @return I2C_FunctionStatus_t
  *         - I2C_FUNC_STATUS_OK
@@ -551,7 +571,13 @@ I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxB
  * 
  * The implementation follows the reception sequence recommended in the STM32 RM0090 Reference Manual
  */
-I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, uint8_t Sr);
+I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
