@@ -294,6 +294,9 @@ typedef enum
     I2C_BUS_STATUS_READY = 0U,
     I2C_BUS_STATUS_IN_TX,
     I2C_BUS_STATUS_IN_RX,
+    I2C_BUS_STATUS_TX_COMPLETE,
+    I2C_BUS_STATUS_RX_COMPLETE,
+    I2C_BUS_STOP_DETECTED
 } I2C_BusState_t;
 
 
@@ -368,7 +371,7 @@ typedef struct
     I2C_BusState_t TxRxState;   /*!< To store communication state */
     uint8_t DevAddr;            /*!< Slave/Device address */
     uint32_t RxSize;            /*!< Rx size */
-    uint8_t Sr;                 /*!< repeated start value */
+    I2C_SR_t Sr;                /*!< repeated start value */
 } I2C_Handle_t;
 
 
@@ -616,6 +619,9 @@ void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
 void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle);
+
+
+void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_BusState_t BusState);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
