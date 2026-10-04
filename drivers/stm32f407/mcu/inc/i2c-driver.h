@@ -287,14 +287,14 @@ typedef enum
 
 
 /**
- * @I2C_APP_STATE
+ * @I2C_BUS_STATUS
  */
 typedef enum
 {
-    I2C_READY = 0U,
-    I2C_BUSY_IN_TX,
-    I2C_BUSY_IN_RX,
-} I2C_AppState_t;
+    I2C_BUS_STATUS_READY = 0U,
+    I2C_BUS_STATUS_IN_TX,
+    I2C_BUS_STATUS_IN_RX,
+} I2C_BusState_t;
 
 
 /* =================================================== STRUCTURES =================================================== */
@@ -333,7 +333,7 @@ typedef struct
     uint8_t *pRxBuffer;         /*!< Rx bufer address */
     uint32_t TxLen;             /*!< To store Tx len */
     uint32_t RxLen;             /*!< To store Rx len */
-    I2C_AppState_t TxRxState;   /*!< To store communication state */
+    I2C_BusState_t TxRxState;   /*!< To store communication state */
     uint8_t DevAddr;            /*!< Slave/Device address */
     uint32_t RxSize;            /*!< Rx size */
     uint8_t Sr;                 /*!< repeated start value */

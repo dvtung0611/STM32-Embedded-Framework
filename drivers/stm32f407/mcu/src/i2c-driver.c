@@ -492,11 +492,59 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
 
 I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
+    if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0)
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
+    if (pI2C_Handle->TxRxState != I2C_BUS_STATUS_READY)
+        return I2C_FUNC_STATUS_BUSY;
+    
+    pI2C_Handle->pTxBuffer = pTxBuffer;
+    pI2C_Handle->TxLen = DataLength;
+    pI2C_Handle->TxRxState = I2C_BUS_STATUS_IN_TX;
+    pI2C_Handle->DevAddr = SlaveAddress;
+    pI2C_Handle->Sr = Sr;
+
+    // Enable Error interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
+
+    // Enable Event interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
+
+    // Enable Buffer interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+
+    // Start phase
+    I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
+
+    return I2C_FUNC_STATUS_OK;
 }
 
 
-I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
+I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
-    
+    if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0)
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (pI2C_Handle->TxRxState != I2C_BUS_STATUS_READY)
+        return I2C_FUNC_STATUS_BUSY;
+
+    pI2C_Handle->pRxBuffer = pRxBuffer;
+    pI2C_Handle->RxLen = DataLength;
+    pI2C_Handle->TxRxState = I2C_BUS_STATUS_IN_RX;
+    pI2C_Handle->DevAddr = SlaveAddress;
+    pI2C_Handle->Sr = Sr;
+
+    // Enable Error interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
+
+    // Enable Event interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
+
+    // Enable Buffer interrupt enable bit
+    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+
+    // Start phase
+    I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
+
+    return I2C_FUNC_STATUS_OK;
 }
