@@ -20,6 +20,9 @@ static I2C_FunctionStatus_t I2C_ExecuteAddressPhaseRead(I2C_Handle_t *pI2C_Handl
 static inline void I2C_ClearADDRFlag(I2C_RegDef_t *pI2Cx);
 static inline void I2C_ClearAFFlag(I2C_RegDef_t *pI2Cx);
 
+static uint32_t I2C_GetPendingEvents(I2C_RegDef_t *pI2Cx);
+static uint32_t I2C_GetPendingErrors(I2C_RegDef_t *pI2Cx);
+
 
 /* ====================================================== APIs ====================================================== */
 
@@ -548,3 +551,93 @@ I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t 
 
     return I2C_FUNC_STATUS_OK;
 }
+
+
+static uint32_t I2C_GetPendingEvents(I2C_RegDef_t *pI2Cx)
+{
+    uint32_t events = 0;
+    uint8_t active_ITEVTEN = READ_BIT(pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
+    uint8_t active_ITBUFEN = READ_BIT(pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+
+    // Active only ITEVTEN bit
+    if (active_ITEVTEN)
+    {
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_SB))
+            events |= I2C_IRQ_EVENT_SB;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_ADDR))
+            events |= I2C_IRQ_EVENT_ADDR;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_ADD10))
+            events |= I2C_IRQ_EVENT_ADD10;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_STOPF))
+            events |= I2C_IRQ_EVENT_STOPF;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_BTF))
+            events |= I2C_IRQ_EVENT_BTF;
+    }
+
+    // Active ITEVTEN and ITBUFEN bits
+    if (active_ITEVTEN && active_ITBUFEN)
+    {
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_RXNE))
+            events |= I2C_IRQ_EVENT_RXNE;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_TXE))
+            events |= I2C_IRQ_EVENT_TXE;
+    }
+
+    return events;
+}
+
+
+static uint32_t I2C_GetPendingErrors(I2C_RegDef_t *pI2Cx)
+{
+    uint32_t errors = 0;
+    uint8_t active_ITERREN = READ_BIT(pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
+
+    if (active_ITERREN)
+    {
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_BERR))
+            errors |= I2C_IRQ_ERROR_BERR;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_ARLO))
+            errors |= I2C_IRQ_ERROR_ARLO;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_AF))
+            errors |= I2C_IRQ_ERROR_AF;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_OVR))
+            errors |= I2C_IRQ_ERROR_OVR;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_PECERR))
+            errors |= I2C_IRQ_ERROR_PECERR;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_TIMEOUT))
+            errors |= I2C_IRQ_ERROR_TIMEOUT;
+        if (I2C_GetFlagStatus(pI2Cx, I2C_FLAG_SMBALERT))
+            errors |= I2C_IRQ_ERROR_SMBALERT;
+    }
+
+    return errors;
+}
+
+
+void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle)
+{
+    uint32_t events = I2C_GetPendingEvents(pI2C_Handle->pI2Cx);
+
+    if (events & I2C_IRQ_EVENT_SB)
+    if (events & I2C_IRQ_EVENT_ADDR)
+    if (events & I2C_IRQ_EVENT_ADD10)
+    if (events & I2C_IRQ_EVENT_STOPF)
+    if (events & I2C_IRQ_EVENT_BTF)
+    if (events & I2C_IRQ_EVENT_RXNE)
+    if (events & I2C_IRQ_EVENT_TXE)
+}
+
+
+void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle)
+{
+    uint32_t errors = I2C_GetPendingErrors(pI2C_Handle->pI2Cx);
+    if (errors & I2C_IRQ_ERROR_BERR)
+    if (errors & I2C_IRQ_ERROR_ARLO)
+    if (errors & I2C_IRQ_ERROR_AF)
+    if (errors & I2C_IRQ_ERROR_OVR)
+    if (errors & I2C_IRQ_ERROR_PECERR)
+    if (errors & I2C_IRQ_ERROR_TIMEOUT)
+    if (errors & I2C_IRQ_ERROR_SMBALERT)
+}
+
+

@@ -297,6 +297,38 @@ typedef enum
 } I2C_BusState_t;
 
 
+/**
+ * @I2C_IRQ_EVENT
+ */
+typedef enum
+{
+    I2C_IRQ_EVENT_NONE = 0U,
+    I2C_IRQ_EVENT_SB = 1U,
+    I2C_IRQ_EVENT_ADDR = 2U,
+    I2C_IRQ_EVENT_ADD10 = 4U,
+    I2C_IRQ_EVENT_STOPF = 8U,
+    I2C_IRQ_EVENT_BTF = 16U,
+    I2C_IRQ_EVENT_RXNE = 32U,
+    I2C_IRQ_EVENT_TXE = 64U
+} I2C_IRQEvent_t;
+
+
+/**
+ * @I2C_IRQ_ERROR
+ */
+typedef enum
+{
+    I2C_IRQ_ERROR_NONE = 0U,
+    I2C_IRQ_ERROR_BERR = 1U,
+    I2C_IRQ_ERROR_ARLO = 2U,
+    I2C_IRQ_ERROR_AF = 4U,
+    I2C_IRQ_ERROR_OVR = 8U,
+    I2C_IRQ_ERROR_PECERR = 16U,
+    I2C_IRQ_ERROR_TIMEOUT = 32U,
+    I2C_IRQ_ERROR_SMBALERT = 64U
+} I2C_IRQError_t;
+
+
 /* =================================================== STRUCTURES =================================================== */
 
 /**
@@ -578,6 +610,12 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
 
 
 I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle);
+
+
+void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
