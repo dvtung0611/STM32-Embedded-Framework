@@ -287,17 +287,24 @@ typedef enum
 
 
 /**
- * @I2C_BUS_STATUS
+ * @I2C_APP_STATUS
  */
 typedef enum
 {
-    I2C_BUS_STATUS_READY = 0U,
-    I2C_BUS_STATUS_IN_TX,
-    I2C_BUS_STATUS_IN_RX,
-    I2C_BUS_STATUS_TX_COMPLETE,
-    I2C_BUS_STATUS_RX_COMPLETE,
-    I2C_BUS_STOP_DETECTED
-} I2C_BusState_t;
+    I2C_APP_STATUS_READY = 0U,
+    I2C_APP_STATUS_EV_TX,
+    I2C_APP_STATUS_EV_RX,
+    I2C_APP_STATUS_EV_TX_COMPLETE,
+    I2C_APP_STATUS_EV_RX_COMPLETE,
+    I2C_APP_STATUS_STOP,
+    I2C_APP_STATUS_ER_BERR,
+    I2C_APP_STATUS_ER_ARLO,
+    I2C_APP_STATUS_ER_AF,
+    I2C_APP_STATUS_ER_OVR,
+    I2C_APP_STATUS_ER_PECERR,
+    I2C_APP_STATUS_ER_TIMEOUT,
+    I2C_APP_STATUS_ER_SMBALERT
+} I2C_AppState_t;
 
 
 /**
@@ -368,7 +375,7 @@ typedef struct
     uint8_t *pRxBuffer;         /*!< Rx bufer address */
     uint32_t TxLen;             /*!< To store Tx len */
     uint32_t RxLen;             /*!< To store Rx len */
-    I2C_BusState_t TxRxState;   /*!< To store communication state */
+    I2C_AppState_t TxRxState;   /*!< To store communication state */
     uint8_t DevAddr;            /*!< Slave/Device address */
     uint32_t RxSize;            /*!< Rx size */
     I2C_SR_t Sr;                /*!< repeated start value */
@@ -621,7 +628,7 @@ void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle);
 void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
-void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_BusState_t BusState);
+void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t BusState);
 
 
 #endif /* INC_I2C_DRIVER_H_ */

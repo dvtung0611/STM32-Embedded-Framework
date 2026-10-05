@@ -521,12 +521,12 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
     if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
-    if (pI2C_Handle->TxRxState != I2C_BUS_STATUS_READY)
+    if (pI2C_Handle->TxRxState != I2C_APP_STATUS_READY)
         return I2C_FUNC_STATUS_BUSY;
     
     pI2C_Handle->pTxBuffer = pTxBuffer;
     pI2C_Handle->TxLen = DataLength;
-    pI2C_Handle->TxRxState = I2C_BUS_STATUS_IN_TX;
+    pI2C_Handle->TxRxState = I2C_APP_STATUS_EV_TX;
     pI2C_Handle->DevAddr = SlaveAddress;
     pI2C_Handle->Sr = Sr;
 
@@ -551,12 +551,12 @@ I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t 
     if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
-    if (pI2C_Handle->TxRxState != I2C_BUS_STATUS_READY)
+    if (pI2C_Handle->TxRxState != I2C_APP_STATUS_READY)
         return I2C_FUNC_STATUS_BUSY;
 
     pI2C_Handle->pRxBuffer = pRxBuffer;
     pI2C_Handle->RxLen = DataLength;
-    pI2C_Handle->TxRxState = I2C_BUS_STATUS_IN_RX;
+    pI2C_Handle->TxRxState = I2C_APP_STATUS_EV_RX;
     pI2C_Handle->DevAddr = SlaveAddress;
     pI2C_Handle->Sr = Sr;
 
@@ -669,9 +669,9 @@ static void I2C_EV_SB_Handler(I2C_Handle_t *pI2C_Handle)
 {
     (void)pI2C_Handle->pI2Cx->SR1;
 
-    if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_TX)
+    if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_TX)
         I2C_ExecuteAddressPhaseWriteIT(pI2C_Handle, pI2C_Handle->DevAddr);
-    else if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_RX)
+    else if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_RX)
         I2C_ExecuteAddressPhaseReadIT(pI2C_Handle, pI2C_Handle->DevAddr);
 }
 
@@ -680,7 +680,7 @@ static void I2C_EV_ADDR_Handler(I2C_Handle_t *pI2C_Handle)
 {
     if (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR2_MSL_Pos)) // Master Mode
     {
-        if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_RX)
+        if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_RX)
         {
             if (pI2C_Handle->RxLen == 1)
             {
@@ -707,6 +707,7 @@ static void I2C_EV_ADDR_Handler(I2C_Handle_t *pI2C_Handle)
 
 static void I2C_EV_ADD10_Handler(I2C_Handle_t *pI2C_Handle)
 {
+    (void)(pI2C_Handle);
     // Coming soon
 }
 
@@ -715,7 +716,7 @@ static void I2C_EV_STOPF_Handler(I2C_Handle_t *pI2C_Handle)
 {
     (void)pI2C_Handle->pI2Cx->SR1;
     pI2C_Handle->pI2Cx->CR1 |= 0U;
-    I2C_AppEventCallBack(pI2C_Handle, I2C_BUS_STOP_DETECTED);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_STOP);
 }
 
 
@@ -723,7 +724,7 @@ static void I2C_EV_BTF_Handler(I2C_Handle_t *pI2C_Handle)
 {
     if (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR2_MSL_Pos)) // Master Mode
     {
-        if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_TX)
+        if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_TX)
         {
             if (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR1_TXE_Pos))
             {
@@ -733,11 +734,11 @@ static void I2C_EV_BTF_Handler(I2C_Handle_t *pI2C_Handle)
                         I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
                     
                     I2C_CloseTx(pI2C_Handle);
-                    I2C_AppEventCallBack(pI2C_Handle, I2C_BUS_STATUS_TX_COMPLETE);
+                    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_EV_TX_COMPLETE);
                 }
             }
         }
-        else if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_RX)
+        else if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_RX)
         {
             if (!I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR1_RXNE_Pos))
             {
@@ -747,7 +748,7 @@ static void I2C_EV_BTF_Handler(I2C_Handle_t *pI2C_Handle)
                         I2C_GenerateStopCondition(pI2C_Handle->pI2Cx);
                     
                     I2C_CloseRx(pI2C_Handle);
-                    I2C_AppEventCallBack(pI2C_Handle, I2C_BUS_STATUS_RX_COMPLETE);
+                    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_EV_RX_COMPLETE);
                 }
             }
         }
@@ -763,7 +764,7 @@ static void I2C_EV_RXNE_Handler(I2C_Handle_t *pI2C_Handle)
 {
     if (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR2_MSL_Pos)) // Master Mode
     {
-        if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_RX)
+        if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_RX)
         {
             if (pI2C_Handle->RxLen == 3)
                 I2C_ACKConfig(pI2C_Handle->pI2Cx, DISABLE);
@@ -787,7 +788,7 @@ static void I2C_EV_TXE_Handler(I2C_Handle_t *pI2C_Handle)
 {
     if (I2C_GetFlagStatus(pI2C_Handle->pI2Cx, I2C_SR2_MSL_Pos)) // Masster Mode
     {
-        if (pI2C_Handle->TxRxState == I2C_BUS_STATUS_IN_TX)
+        if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_TX)
         {
             if (pI2C_Handle->TxLen > 0)
             {
@@ -825,13 +826,40 @@ void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle)
 }
 
 
-static void I2C_ER_BERR_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_ARLO_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_AF_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_OVR_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_PECERR_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_TIMEOUT_Handler(I2C_Handle_t *pI2C_Handle) {}
-static void I2C_ER_SMBALERT_Handler(I2C_Handle_t *pI2C_Handle) {}
+static void I2C_ER_BERR_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_BERR_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_BERR);
+}
+
+static void I2C_ER_ARLO_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_ARLO_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_ARLO);
+}
+
+static void I2C_ER_AF_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_AF_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_AF);
+}
+
+static void I2C_ER_OVR_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_OVR_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_OVR);
+}
+
+static void I2C_ER_PECERR_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_PECERR_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_PECERR);
+}
+
+static void I2C_ER_TIMEOUT_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_TIMEOUT_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_TIMEOUT);
+}
+
+static void I2C_ER_SMBALERT_Handler(I2C_Handle_t *pI2C_Handle) {
+    CLEAR_BIT(pI2C_Handle->pI2Cx->SR1, I2C_SR1_SMBALERT_Pos);
+    I2C_AppEventCallBack(pI2C_Handle, I2C_APP_STATUS_ER_SMBALERT);
+}
 
 
 void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle)
@@ -859,7 +887,7 @@ static void I2C_CloseTx(I2C_Handle_t *pI2C_Handle)
 {
     CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
     CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-    pI2C_Handle->TxRxState = I2C_BUS_STATUS_READY;
+    pI2C_Handle->TxRxState = I2C_APP_STATUS_READY;
     pI2C_Handle->pTxBuffer = NULL;
     pI2C_Handle->TxLen = 0;
 }
@@ -870,7 +898,7 @@ static void I2C_CloseRx(I2C_Handle_t *pI2C_Handle)
     CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
     CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
 
-    pI2C_Handle->TxRxState = I2C_BUS_STATUS_READY;
+    pI2C_Handle->TxRxState = I2C_APP_STATUS_READY;
     pI2C_Handle->pRxBuffer = NULL;
     pI2C_Handle->RxLen = 0;
     pI2C_Handle->RxSize = 0;
@@ -879,4 +907,11 @@ static void I2C_CloseRx(I2C_Handle_t *pI2C_Handle)
 
     if (pI2C_Handle->I2C_Config.I2C_ACKControl == I2C_ACK_CONTROL_ENABLE)
         I2C_ACKConfig(pI2C_Handle->pI2Cx, ENABLE);
+}
+
+
+__weak void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t BusState)
+{
+    (void)(pI2C_Handle);
+    (void)(BusState);
 }
