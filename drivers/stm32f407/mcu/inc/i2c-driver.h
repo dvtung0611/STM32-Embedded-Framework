@@ -368,17 +368,17 @@ typedef struct
 
 typedef struct
 {
-    I2C_RegDef_t *pI2Cx;        /*!< Pointer to I2C peripheral (I2C1, I2C2,...) */
-    I2C_Config_t I2C_Config;    /*!< I2C configuration settings */
+    I2C_RegDef_t *pI2Cx;            /*!< Pointer to I2C peripheral (I2C1, I2C2,...) */
+    I2C_Config_t I2C_Config;        /*!< I2C configuration settings */
 
-    uint8_t *pTxBuffer;         /*!< Tx bufer address */
-    uint8_t *pRxBuffer;         /*!< Rx bufer address */
-    uint32_t TxLen;             /*!< To store Tx len */
-    uint32_t RxLen;             /*!< To store Rx len */
-    I2C_AppState_t TxRxState;   /*!< To store communication state */
-    uint8_t DevAddr;            /*!< Slave/Device address */
-    uint32_t RxSize;            /*!< Rx size */
-    I2C_SR_t Sr;                /*!< repeated start value */
+    __IO uint8_t *pTxBuffer;         /*!< Tx bufer address */
+    __IO uint8_t *pRxBuffer;         /*!< Rx bufer address */
+    __IO uint32_t TxLen;             /*!< To store Tx len */
+    __IO uint32_t RxLen;             /*!< To store Rx len */
+    __IO I2C_AppState_t TxRxState;   /*!< To store communication state */
+    __IO uint8_t DevAddr;            /*!< Slave/Device address */
+    __IO uint32_t RxSize;            /*!< Rx size */
+    __IO I2C_SR_t Sr;                /*!< repeated start value */
 } I2C_Handle_t;
 
 
@@ -498,8 +498,8 @@ I2C_FunctionStatus_t I2C_PeripheralControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI
 /**
  * @brief Returns the flag status of the I2C peripheral
  * 
- * @param pI2Cx    Pointer to I2C peripheral (I2C1, I2C2,...)
- * @param FlagName Flag name in the I2C_SRx (x = 1 or 2) | @I2C_SR1_FLAG / @I2C_SR2_FLAG
+ * @param pI2Cx    Pointer to I2C peripheral (I2Cx)
+ * @param FlagName Flag name (I2C_FLAG_x)
  * 
  * @return uint8_t Flag status is set or reset
  * 
@@ -622,13 +622,28 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
 I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
 
 
-void I2C_EVENT_IRQHandling(I2C_Handle_t *pI2C_Handle);
+void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
-void I2C_ERROR_IRQHandling(I2C_Handle_t *pI2C_Handle);
+void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
-void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t BusState);
+void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+
+
+void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+
+
+void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
+
+
+void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
+
+
+void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
+
+
+void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
