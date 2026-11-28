@@ -377,7 +377,6 @@ typedef struct
     __IO uint32_t RxLen;             /*!< To store Rx len */
     __IO I2C_AppState_t TxRxState;   /*!< To store communication state */
     __IO uint8_t DevAddr;            /*!< Slave/Device address */
-    __IO uint32_t RxSize;            /*!< Rx size */
     __IO I2C_SR_t Sr;                /*!< repeated start value */
 } I2C_Handle_t;
 
