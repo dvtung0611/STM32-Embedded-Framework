@@ -292,11 +292,14 @@ typedef enum
 typedef enum
 {
     I2C_APP_STATUS_READY = 0U,
-    I2C_APP_STATUS_EV_TX,
-    I2C_APP_STATUS_EV_RX,
-    I2C_APP_STATUS_EV_TX_COMPLETE,
-    I2C_APP_STATUS_EV_RX_COMPLETE,
-    I2C_APP_STATUS_STOP,
+    I2C_APP_STATUS_EV_TX,                   // Master mode
+    I2C_APP_STATUS_EV_RX,                   // Master mode
+    I2C_APP_STATUS_EV_TX_COMPLETE,          // Master mode
+    I2C_APP_STATUS_EV_RX_COMPLETE,          // Master mode
+    I2C_APP_STATUS_EV_TX_REQUEST,           // Slave mode
+    I2C_APP_STATUS_EV_RX_REQUEST,           // Slave mode
+    I2C_APP_STATUS_EV_STOP_DETECTION,       // Slave mode
+    I2C_APP_STATUS_EV_AF_DETECTION,         // Slave mode
     I2C_APP_STATUS_ER_BERR,
     I2C_APP_STATUS_ER_ARLO,
     I2C_APP_STATUS_ER_AF,
@@ -643,6 +646,15 @@ void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
 
 
 void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
+
+
+void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
+
+
+void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
+
+
+void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
