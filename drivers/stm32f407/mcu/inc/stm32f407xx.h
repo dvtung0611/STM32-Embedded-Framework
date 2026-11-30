@@ -428,6 +428,26 @@ typedef struct
 } I2C_RegDef_t;
 
 
+/**
+ * @brief USART register definition structure (memory-mapped)
+ * 
+ * @note Must match RM0090 register layout and offsets
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,	Section 30.6 USART registers
+ */
+typedef struct
+{
+    __IO uint32_t SR;           /*!< USART Status register                      | Offset: 0x00 */
+    __IO uint32_t DR;           /*!< USART Data register                        | Offset: 0x04 */
+    __IO uint32_t BRR;          /*!< USART Baud rate register                   | Offset: 0x08 */
+    __IO uint32_t CR1;          /*!< USART Control register 1                   | Offset: 0x0C */
+    __IO uint32_t CR2;          /*!< USART Control register 2                   | Offset: 0x10 */
+    __IO uint32_t CR3;          /*!< USART Control register 3                   | Offset: 0x14 */
+    __IO uint32_t GTPR;         /*!< USART Guard time and prescaler register    | Offset: 0x18 */
+} USART_RegDef_t;
+
+
 /* =============================================== PERIPHERALS (MCU) ================================================ */
 
 /**
@@ -472,7 +492,7 @@ typedef struct
 
 /**
  * @brief SPI peripheral definition (memory-mapped base addresses)
- *
+ * 
  * @details Provides typed access to SPI registers using SPI_RegDef_t
  */
 #define SPI1            ((SPI_RegDef_t* const)(SPI1_BASEADDR))
@@ -482,12 +502,25 @@ typedef struct
 
 /**
  * @brief I2C peripheral definition (memory-mapped base addresses)
- *
+ * 
  * @details Provides typed access to I2C registers using I2C_RegDef_t
  */
 #define I2C1            ((I2C_RegDef_t* const)(I2C1_BASEADDR))
 #define I2C2            ((I2C_RegDef_t* const)(I2C2_BASEADDR))
 #define I2C3            ((I2C_RegDef_t* const)(I2C3_BASEADDR))
+
+
+/**
+ * @brief USART/UART peripheral definition (memory-mapped base addresses)
+ * 
+ * @details Provides typed access to USART/UART registers using USART_RegDef_t
+ */
+#define USART1          ((USART_RegDef_t* const)(USART1_BASEADDR))
+#define USART2          ((USART_RegDef_t* const)(USART2_BASEADDR))
+#define USART3          ((USART_RegDef_t* const)(USART3_BASEADDR))
+#define UART4           ((USART_RegDef_t* const)(UART4_BASEADDR))
+#define UART5           ((USART_RegDef_t* const)(UART5_BASEADDR))
+#define USART6          ((USART_RegDef_t* const)(USART6_BASEADDR))
 
 
 /* ================================================== IRQ NUMBER ==================================================== */
