@@ -53,7 +53,8 @@ typedef enum
  *          - Set 1 to ISER enables the interrupt
  *          - Set 1 to ICER disables the interrupt
  * 
- * @note
+ * @note If IRQNumber exceeds IRQ_MAX_NUMBER, the function returns without modifying NVIC registers.
+ * 
  * Refer to:
  * - ARM Cortex-M4 Generic User Guide,  Section 4.2.2 Interrupt Set-enable Registers
  *                                      Section 4.2.3 Interrupt Clear-enable Registers
@@ -71,7 +72,9 @@ void NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI);
  * @param IRQNumber   IRQ number (0–81 for STM32F407) | @IRQ_NUMBER
  * @param IRQPriority Priority level (0–15, lower value = higher priority) | @NVIC_PRIORITY_LEVEL
  * 
- * @note
+ * @note If IRQNumber exceeds IRQ_MAX_NUMBER or IRQPriority exceeds NVIC_IRQ_MAX_PRIORITY,
+ *       the function returns without modifying NVIC registers.
+ * 
  * Refer to:
  * - ARM Cortex-M4 Generic User Guide,  Section 4.2.7 Interrupt Priority Registers
  */

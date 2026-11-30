@@ -502,7 +502,7 @@ typedef enum
 /**
  * @brief Enable or disable clock for a peripheral.
  * 
- * @param peripheral Peripheral whose clock will be controlled.
+ * @param peripheral Peripheral whose clock will be controlled | @RCC_PERIPHERAL
  * 
  * @param EN_or_DI Clock control action:
  *        - ENABLE  : Enable peripheral clock.
@@ -519,6 +519,11 @@ typedef enum
  *          Peripheral information is encoded in RCC_Peripheral_t:
  *          - [31:16] : Bus identifier (AHB1, AHB2, AHB3, APB1, APB2)
  *          - [15:0]  : Bit position inside the corresponding ENR register
+ * 
+ * @note Peripheral clock must be enabled before accessing the peripheral's registers.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.10 - 7.3.14 RCC peripheral clock enable registers (RCC_AHB1ENR - RCC_APB2ENR)
  */
 RCC_FunctionStatus_t RCC_PeripheralClockControl(RCC_Peripheral_t peripheral, uint8_t EN_or_DI);
 
@@ -526,7 +531,7 @@ RCC_FunctionStatus_t RCC_PeripheralClockControl(RCC_Peripheral_t peripheral, uin
 /**
  * @brief Reset a peripheral.
  * 
- * @param peripheral Peripheral to reset.
+ * @param peripheral Peripheral to reset | @RCC_PERIPHERAL
  * 
  * @return RCC_FunctionStatus_t
  *      - RCC_FUNC_STATUS_OK    : Peripheral reset successfully.
@@ -540,6 +545,11 @@ RCC_FunctionStatus_t RCC_PeripheralClockControl(RCC_Peripheral_t peripheral, uin
  *          Peripheral information is encoded in RCC_Peripheral_t:
  *          - [31:16] : Bus identifier (AHB1, AHB2, AHB3, APB1, APB2)
  *          - [15:0]  : Bit position inside the corresponding RSTR register
+ * 
+ * @note Restores all registers of the selected peripheral to their default reset values.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.5 - 7.3.9 RCC peripheral reset registers (RCC_AHB1RSTR - RCC_APB2RSTR)
  */
 RCC_FunctionStatus_t RCC_ResetPeripheral(RCC_Peripheral_t peripheral);
 
@@ -692,8 +702,14 @@ uint32_t RCC_GetPCLK2Freq(void);
  *
  * @return uint32_t I2C peripheral clock frequency in Hertz (Hz).
  *
+ * @details Calls RCC_GetPCLK1Freq() to retrieve the APB1 clock frequency
+ *          driving I2C1, I2C2, and I2C3.
+ *
  * @note On STM32F4, all I2C peripherals are connected to the APB1 bus
  *       and use PCLK1 as their clock source.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.3 RCC clock configuration register (RCC_CFGR)
  */
 uint32_t RCC_GetI2CClockFreq(void);
 
@@ -704,6 +720,11 @@ uint32_t RCC_GetI2CClockFreq(void);
  * @return uint8_t
  *      - 1 : HSI is stable and ready.
  *      - 0 : HSI is not ready.
+ * 
+ * @details Reads the HSIRDY flag (bit 1) in the RCC_CR register.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.1 RCC clock control register (RCC_CR)
  */
 uint8_t RCC_IsHSIReady(void);
 
@@ -714,6 +735,11 @@ uint8_t RCC_IsHSIReady(void);
  * @return uint8_t
  *      - 1 : HSE is stable and ready.
  *      - 0 : HSE is not ready.
+ * 
+ * @details Reads the HSERDY flag (bit 17) in the RCC_CR register.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.1 RCC clock control register (RCC_CR)
  */
 uint8_t RCC_IsHSEReady(void);
 
@@ -724,6 +750,11 @@ uint8_t RCC_IsHSEReady(void);
  * @return uint8_t
  *      - 1 : PLL is ready.
  *      - 0 : PLL is not ready.
+ * 
+ * @details Reads the PLLRDY flag (bit 25) in the RCC_CR register.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 7.3.1 RCC clock control register (RCC_CR)
  */
 uint8_t RCC_IsPLLReady(void);
 

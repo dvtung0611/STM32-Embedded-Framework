@@ -123,29 +123,37 @@ typedef struct
  * @param pEXTI_Handle Pointer to EXTI handle structure
  * 
  * @return EXTI_FunctionStatus_t
- *         - EXTI_FUNC_STATUS_OK                : Initialize successfully
+ *         - EXTI_FUNC_STATUS_OK                : Initialized successfully
  *         - EXTI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
  * 
- * @note Valid EXTI lines: 0–22
- *       EXTI lines 0–15 require GPIO port mapping (SYSCFG->EXTICR)
+ * @note Valid EXTI lines: 0–22.
+ *       EXTI lines 0–15 require GPIO port mapping (SYSCFG->EXTICR);
+ *       SYSCFG peripheral clock is enabled automatically.
+ *       Lines 16–22 are internal lines and do not require EXTI_GPIO_PortCode.
+ *       Only EXTI_MODE_INTERRUPT is currently implemented.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 12.3 EXTI registers
+ *                              Section 9.2 SYSCFG registers for STM32F405xx/07xx and STM32F415xx/17xx
  */
 EXTI_FunctionStatus_t EXTI_Init(EXTI_Handle_t *pEXTI_Handle);
 
 
 /**
- * @brief De-Initialize EXTI line configuration.
+ * @brief De-initialize EXTI line configuration.
  * 
- * @param LineNumbe EXTI line number (0–22) | @EXTI_LINE_NUMBER
+ * @param LineNumber EXTI line number (0–22) | @EXTI_LINE_NUMBER
  * 
  * @return EXTI_FunctionStatus_t
- *         - EXTI_FUNC_STATUS_OK                : Initialize successfully
+ *         - EXTI_FUNC_STATUS_OK                : De-initialized successfully
  *         - EXTI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
  * 
- * @note Valid EXTI lines: 0–22
- *       EXTI lines 0–15 require GPIO port mapping (SYSCFG->EXTICR)
+ * @details Masks interrupt/event delivery (IMR, EMR), clears trigger edge
+ *          selections (RTSR, FTSR), clears any pending flag (PR), and for
+ *          lines 0–15 clears the GPIO port mapping in SYSCFG->EXTICR.
+ * 
+ * @note Valid EXTI lines: 0–22.
+ *       Lines 16–22 do not have SYSCFG->EXTICR port mapping.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 12.3 EXTI registers
@@ -163,7 +171,7 @@ EXTI_FunctionStatus_t EXTI_DeInit(EXTI_LineNumber_t LineNumber);
  * @param LineNumber EXTI line number (0–22) | @EXTI_LINE_NUMBER
  * 
  * @return EXTI_FunctionStatus_t
- *         - EXTI_FUNC_STATUS_OK                : Initialize successfully
+ *         - EXTI_FUNC_STATUS_OK                : Pending flag cleared successfully
  *         - EXTI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
  *
  * @note - Writing '1' clears the pending flag

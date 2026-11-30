@@ -14,18 +14,35 @@
 
 /* ================================================= COMMON MACROS ================================================== */
 
-#define __IO 			volatile
-#define __weak          __attribute__((weak))
+#define __IO 			volatile                    /*!< Read/write volatile qualifier for hardware registers */
+#define __weak          __attribute__((weak))       /*!< Weak symbol attribute allowing user override */
 
-#define DISABLE         (0U)
-#define ENABLE          (1U)
-#define CLEAR           (0U)
-#define SET             (1U)
-#define LOW             (0U)
-#define HIGH            (1U)
+#define DISABLE         (0U)                        /*!< Generic disable state */
+#define ENABLE          (1U)                        /*!< Generic enable state */
+#define CLEAR           (0U)                        /*!< Generic cleared bit/flag state */
+#define SET             (1U)                        /*!< Generic set bit/flag state */
+#define LOW             (0U)                        /*!< Logic low level */
+#define HIGH            (1U)                        /*!< Logic high level */
 
+/**
+ * @brief Read a single bit from a register
+ * @param REG     Target register
+ * @param BIT_POS Zero-based bit position
+ */
 #define READ_BIT(REG, BIT_POS)          (((REG) >> (BIT_POS)) & 1U)
+
+/**
+ * @brief Set a single bit in a register
+ * @param REG     Target register
+ * @param BIT_POS Zero-based bit position
+ */
 #define SET_BIT(REG, BIT_POS)           ((REG) |= (1U << (BIT_POS)))
+
+/**
+ * @brief Clear a single bit in a register
+ * @param REG     Target register
+ * @param BIT_POS Zero-based bit position
+ */
 #define CLEAR_BIT(REG, BIT_POS)         ((REG) &= ~(1U << (BIT_POS)))
 
 

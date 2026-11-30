@@ -436,7 +436,9 @@ void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
  *          The configuration is applied by modifying GPIO registers:
  *          MODER, OSPEEDR, PUPDR, OTYPER, AFRL/AFRH.
  * 
- * @note
+ * @note This function automatically enables the peripheral clock for pGPIOx.
+ *       Output speed and output type apply only to Output and Alternate Function modes,
+ *       while alternate function selection applies only to Alternate Function mode.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 8.4 GPIO registers
@@ -451,7 +453,8 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle);
  * 
  * @details All GPIO registers will be restored to their default reset values.
  * 
- * @note
+ * @note Uses the RCC AHB1 peripheral reset register (RCC_AHB1RSTR) to reset
+ *       all registers of the selected GPIO port to their default values.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 7.3.5 RCC AHB1 peripheral reset register (RCC_AHB1RSTR)
@@ -470,7 +473,7 @@ void GPIO_DeInit(GPIO_RegDef_t *pGPIOx);
  * @details Reads the corresponding bit from the IDR (Input Data Register)
  *          and returns its value.
  * 
- * @note
+ * @note Ensure the GPIO port clock is enabled and the pin is configured as input before reading.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 8.4.5 GPIO port input data register (GPIOx_IDR)
@@ -487,7 +490,7 @@ uint8_t GPIO_ReadFrom_InputPin(GPIO_RegDef_t const *pGPIOx, GPIO_Pin_t PinNumber
  *
  * @details Returns the full content of the IDR (Input Data Register)
  * 
- * @note
+ * @note Ensure the GPIO port clock is enabled before reading.
  *
  * Refer to:
  * - RM0090 Reference Manual,   Section 8.4.5 GPIO port input data register (GPIOx_IDR)
@@ -505,7 +508,7 @@ uint16_t GPIO_ReadFrom_InputPort(GPIO_RegDef_t const *pGPIOx);
  * @details Sets or clears the corresponding bit in the ODR (Output Data Register)
  *          to drive the pin HIGH or LOW.
  * 
- * @note
+ * @note Ensure the GPIO port clock is enabled and the pin is configured as output before writing.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 8.4.6 GPIO port output data register (GPIOx_ODR)
@@ -521,7 +524,8 @@ void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t
  * 
  * @details Writes directly to the ODR (Output Data Register)
  * 
- * @note
+ * @note Overwrites all 16 bits of the port output data register.
+ *       Ensure the GPIO port clock is enabled before writing.
  * 
  * Refer to:
  * - RM0090 Reference Manual, Section 8.4.6 GPIO port output data register (GPIOx_ODR)
@@ -537,6 +541,11 @@ void GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value);
  * 
  * @details Inverts the current logic level of the selected pin by
  *          XORing the corresponding bit in the ODR (Output Data Register).
+ * 
+ * @note Ensure the GPIO port clock is enabled and the pin is configured as output.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual, Section 8.4.6 GPIO port output data register (GPIOx_ODR)
  */
 void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
 
@@ -552,7 +561,8 @@ void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
  *          After locking, GPIO configuration registers cannot be modified
  *          until the next system reset.
  * 
- * @note
+ * @note Executes the LCKK lock key write sequence (1 -> 0 -> 1) followed by
+ *       two dummy reads of GPIOx_LCKR.
  * 
  * Refer to:
  * - RM0090 Reference Manual, Section 8.4.8 GPIO port configuration lock register (GPIOx_LCKR)
@@ -565,11 +575,17 @@ void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
  * 
  * @param pGPIOx Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * 
- * @return GPIO_PortCode_t Corresponding GPIO port code
+ * @return GPIO_PortCode_t Corresponding GPIO port code (GPIO_PORT_CODE_GPIOA..GPIO_PORT_CODE_GPIOI)
  * 
  * @details Converts a GPIO peripheral base address into its associated
  *          port code value. The returned port code is typically used
  *          for EXTI configuration or peripheral mapping.
+ * 
+ * @note Returns GPIO_PORT_CODE_GPIOA as default fallback if pGPIOx does not
+ *       match GPIOA through GPIOI.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual, Section 9.2.3 SYSCFG external interrupt configuration registers
  */
 GPIO_PortCode_t GPIO_GetPortCode(GPIO_RegDef_t *pGPIOx);
 

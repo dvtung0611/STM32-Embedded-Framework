@@ -13,8 +13,8 @@
 
 /* ===================================================== MACROS ===================================================== */
 
-#define ITM_STIM0               (*(volatile uint32_t *)(0xE0000000U))
-#define ITM_TER                 (*(volatile uint32_t *)(0xE0000E00U))
+#define ITM_STIM0               (*(volatile uint32_t *)(0xE0000000U))   /*!< ITM Stimulus Port 0 register */
+#define ITM_TER                 (*(volatile uint32_t *)(0xE0000E00U))   /*!< ITM Trace Enable Register */
 
 
 /* =================================================== FUNCTIONS ==================================================== */
