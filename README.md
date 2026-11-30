@@ -5,406 +5,473 @@
 </p>
 
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Language](https://img.shields.io/badge/Language-C-blue)
-![Platform](https://img.shields.io/badge/Platform-STM32-orange)
+![Language](https://img.shields.io/badge/Language-C11-blue)
+![Platform](https://img.shields.io/badge/Platform-STM32F407-orange)
 ![Architecture](https://img.shields.io/badge/Architecture-ARM_Cortex--M4-red)
 
 ---
 
-STM32 Embedded Framework is a modular bare-metal firmware framework for STM32 microcontrollers using direct register-level programming without vendor HAL libraries.
+**STM32 Embedded Framework** is a modular bare-metal firmware framework for STM32 microcontrollers built from scratch using direct register-level programming—with no vendor HAL/LL libraries and no CMSIS device headers.
 
-This project focuses on learning and understanding STM32 peripherals, ARM Cortex-M architecture, interrupt handling, and reusable embedded driver design.
+The project focuses on mastering ARM Cortex-M architecture, STM32 peripheral internals, interrupt-driven driver state machines, bare-metal startup/linking, and reproducible Makefile-based toolchains.
 
 > [!WARNING]
+> This repository is built for **learning, experimentation, and deep understanding** of STM32 peripherals and ARM Cortex-M internals.
+> It is **not intended for commercial production use**.
 >
-> This repository is intended for learning and exploration of STM32 peripherals and ARM Cortex-M architecture.
->
-> It is **not suitable for commercial use**.
->
-> The firmware may contain errors or bugs, so please contact me via email at: **[dvtung0611@gmail.com](mailto:dvtung0611@gmail.com)**
+> If you find bugs or have feedback, please reach out at **[dvtung0611@gmail.com](mailto:dvtung0611@gmail.com)**.
 
 **Author:** Van Tung Dinh
-
-Thank you!
 
 ---
 
 ## 📑 Table of Contents
 
-* [Supported MCU](#supported-mcu)
-* [Architecture](#architecture)
-* [Tools and Apps](#tools-and-apps)
-* [Build](#build)
-* [Why VSCode Instead of STM32CubeIDE?](#why-vscode)
-* [Drivers](#drivers)
+* [Supported Hardware](#supported-hardware)
+* [Project Architecture](#project-architecture)
+* [Repository Structure](#repository-structure)
+* [What This Project Implements & Key Knowledge](#knowledge-and-features)
+* [Tools & Prerequisites](#tools-and-prerequisites)
+* [Getting Started (How to Use)](#getting-started)
+* [Running the Test Examples](#running-tests)
+* [Adding a New Board](#adding-a-board)
+* [Why VSCode + Makefile Instead of STM32CubeIDE?](#why-vscode)
+* [Drivers API Reference](#drivers)
+* [Roadmap / Reserved Modules](#roadmap)
 * [License](#license)
 
 ---
 
-<a id="supported-mcu"></a>
-## 🎯 Supported MCU
+<a id="supported-hardware"></a>
+## 🎯 Supported Hardware
 
-| Board             | MCU         |
-| ----------------- | ----------- |
-| STM32F407VG-DISC1 | STM32F407VG |
+| Board             | MCU         | CPU Core       | Flash | SRAM   | Debugger / Trace        |
+| ----------------- | ----------- | -------------- | ----- | ------ | ----------------------- |
+| STM32F407VG-DISC1 | STM32F407VG | ARM Cortex-M4  | 1 MB  | 128 KB | ST-LINK + SWD + SWO/ITM |
 
 ---
 
-<a id="architecture"></a>
-## 🏗️ Architecture
+<a id="project-architecture"></a>
+## 🏗️ Project Architecture
 
-### Project Architecture
+The framework is organized into decoupled layers so hardware register definitions, peripheral drivers, runtime support, board configurations, and application tests stay cleanly separated:
 
-<p align="center">
-    <img src="images/project-architecture.png" width="600">
-</p>
+```mermaid
+flowchart TD
+    APP["Application & Test Suite<br/>(tests/main.c, tests/gpio, exti-and-nvic, spi, i2c)"]
+    BOARD["Board Support & Tooling<br/>(boards/stm32f407vg-disc1: board.mk, board.json, openocd.cfg | tools/generate_launch.py)"]
+    PLATFORM["Platform & Freestanding Libc<br/>(platform/debug/itm, libc/tiny-string, core/syscalls _write -> ITM)"]
+    DRIVERS["Bare-Metal Peripheral & CPU Drivers<br/>MCU: RCC, GPIO, EXTI, SPI, I2C | CPU: NVIC"]
+    CORE["Core Startup, Linker & Register Map<br/>(startup-stm32f407vg.c, stm32f407vg.ld, stm32f407xx.h)"]
+    HW["STM32F407VG Hardware<br/>(ARM Cortex-M4 NVIC/ITM + AHB1/APB1/APB2 Peripherals)"]
 
-### Repository Structure
+    APP --> DRIVERS
+    APP --> PLATFORM
+    APP --> BOARD
+    PLATFORM --> CORE
+    DRIVERS --> CORE
+    BOARD --> CORE
+    CORE --> HW
+```
+
+### Layer Breakdown
+
+1. **Core & Register Layer (`core/`, `drivers/stm32f407/mcu/inc/stm32f407xx.h`)**:
+   Defines the Flash/SRAM memory layout via a custom linker script, implements the complete vector table and `Reset_Handler` (`.data` copy + `.bss` zero-initialization), and maps hardware registers directly using volatile C structs (`GPIO_RegDef_t`, `RCC_RegDef_t`, `EXTI_RegDef_t`, `SYSCFG_RegDef_t`, `SPI_RegDef_t`, `I2C_RegDef_t`, `NVIC_RegDef_t`).
+2. **CPU & MCU Driver Layer (`drivers/stm32f407/`)**:
+   Provides reusable, Doxygen-documented drivers for Cortex-M4 `NVIC` and STM32F407 `RCC`, `GPIO`, `EXTI`, `SPI`, and `I2C` peripherals, supporting both blocking (polling) and non-blocking (interrupt + callback) workflows.
+3. **Platform & C Runtime Layer (`libc/`, `platform/`, `core/src/syscalls.c`)**:
+   Supplies freestanding memory utilities (`memset`, `memcpy`) and routes standard `printf()` output over ARM CoreSight **ITM Stimulus Port 0 (SWO)** via `_write()`—enabling real-time debug logs without extra UART wiring.
+4. **Board & Build Automation Layer (`boards/`, `tools/`, `Makefile`)**:
+   Separates board metadata (`board.mk`, `board.json`, `openocd.cfg`) from the build rules (`Makefile`) and auto-generates `.vscode/launch.json` and `.vscode/tasks.json` via `tools/generate_launch.py`.
+5. **Application & Verification Layer (`tests/`)**:
+   Contains hardware-tested examples covering GPIO, EXTI + NVIC interrupts, SPI Master communication, and I2C Master/Slave polling & interrupt communication.
+
+---
+
+<a id="repository-structure"></a>
+## 📁 Repository Structure
+
 ```text
 STM32-Embedded-Framework/
 │
-├── core/
 ├── boards/
-├── config/
-├── docs/
-├── drivers/
-├── libc/
-├── platform/
-├── svd/
-├── tools/
+│   └── stm32f407vg-disc1/
+│       ├── board.json              # Board metadata (MCU, SVD, ST-LINK serial, CPU/SWO freq)
+│       ├── board.mk                # Board-specific Makefile variables (CPU, linker, startup)
+│       ├── openocd.cfg             # OpenOCD interface & target script
+│       └── inc/ & src/             # Reserved for board-level init/pin-map/clock configs
 │
-├── .gitignore
-├── Makefile
-├── README.md
+├── config/                         # Reserved for framework/MCU configuration headers
+│
+├── core/
+│   ├── inc/                        # Reserved for core system/assert/compiler/platform headers
+│   ├── src/
+│   │   └── syscalls.c              # Retargets _write() -> ITM_SendChar() for printf via SWO
+│   └── stm32f407/
+│       ├── linker/stm32f407vg.ld   # Linker script (1 MB Flash @ 0x08000000, 128 KB SRAM @ 0x20000000)
+│       └── startup/startup-stm32f407vg.c # Vector table (weak IRQ aliases) & Reset_Handler
+│
+├── docs/                           # Reference manuals, datasheets, schematics, Cortex-M guides
+│
+├── drivers/
+│   └── stm32f407/
+│       ├── cpu/
+│       │   ├── inc/nvic-driver.h   # Cortex-M4 NVIC driver API
+│       │   └── src/nvic-driver.c
+│       └── mcu/
+│           ├── inc/
+│           │   ├── stm32f407xx.h   # Memory map, register structs, IRQ numbers, bit macros
+│           │   ├── rcc-driver.h    # RCC clock control, reset & bus frequency APIs
+│           │   ├── gpio-driver.h   # GPIO pin/port control, AF & lock APIs
+│           │   ├── exti-driver.h   # EXTI trigger, SYSCFG mapping & pending flag APIs
+│           │   ├── spi-driver.h    # SPI polling & interrupt-driven driver APIs
+│           │   └── i2c-driver.h    # I2C Master/Slave polling & interrupt driver APIs
+│           └── src/                # Driver implementations (.c)
+│
+├── libc/
+│   ├── inc/tiny-string.h           # Freestanding memset() and memcpy()
+│   └── src/tiny-string.c
+│
+├── platform/
+│   ├── debug/
+│   │   ├── inc/itm.h               # ARM Cortex-M4 ITM stimulus port 0 SWO output
+│   │   └── src/itm.c
+│   ├── ringbuffer/                 # Reserved for ring buffer module
+│   └── utils/                      # Reserved for shared utility helpers
+│
+├── svd/
+│   └── stm32f407.svd               # SVD file for peripheral register inspection in Cortex-Debug
+│
+├── tests/
+│   ├── main.c                      # Active firmware entry point compiled by Makefile
+│   ├── gpio/                       # LED toggle, onboard button, external LED/button tests
+│   ├── exti-and-nvic/              # External interrupt + NVIC priority test
+│   ├── spi/                        # SPI2 Master full-duplex, TX/RX, CMD & SSM tests
+│   └── i2c/                        # I2C1 Master/Slave polling & IT communication tests
+│
+├── tools/
+│   └── generate_launch.py          # Generates .vscode/launch.json & tasks.json from board.json
+│
+├── .vscode/                        # Generated VSCode debug & build configurations
+├── Makefile                        # Freestanding arm-none-eabi-gcc build & debug targets
+├── LICENSE                         # MIT License
+└── README.md
 ```
 
 ---
 
-<a id="tools-and-apps"></a>
-## 🛠️ Tools and Apps
+<a id="knowledge-and-features"></a>
+## 🧠 What This Project Implements & Key Knowledge
+
+Working through or extending this repository covers the following embedded systems concepts:
+
+### 1. ARM Cortex-M4 Bare-Metal Boot & Memory Model
+* Writing a linker script (`stm32f407vg.ld`) defining `FLASH` (`1M` at `0x08000000`) and `SRAM` (`128K` at `0x20000000`), section placement (`.isr_vector`, `.text`, `.rodata`, `.data`, `.bss`), and stack top (`_estack`).
+* Building a C startup file (`startup-stm32f407vg.c`) with the full STM32F407 vector table, weak-aliased interrupt handlers (`Default_Handler`), and `Reset_Handler` copying `.data` from Flash to SRAM and zeroing `.bss` before calling `main()`.
+* Compiling freestanding C with `-ffreestanding`, `-ffunction-sections`, `-fdata-sections`, `--gc-sections`, and `-Wl,--print-memory-usage`.
+
+### 2. Memory-Mapped I/O & Bitwise Register Engineering
+* Designing peripheral register overlays (`__IO` / `volatile` structs matching exact RM0090 offsets) and bit-position macros (`*_Pos`).
+* Handling hardware-specific register semantics such as **write-1-to-clear** (`EXTI->PR`), **read-sequence flag clearing** (`I2C_SR1` + `I2C_SR2` to clear `ADDR`, `SPI_DR` + `SPI_SR` to clear `OVR`), **mandatory reserved bits** (`I2C_OAR1` bit 14 kept at 1), and **register lock sequences** (`GPIOx_LCKR` `1 -> 0 -> 1` + two dummy reads).
+
+### 3. Clock Tree & Bus Architecture (`RCC`)
+* Encoding bus + bit-position into a single `RCC_Peripheral_t` enum across `AHB1`, `AHB2`, `AHB3`, `APB1`, and `APB2`.
+* Computing `SYSCLK` (HSI 16 MHz, HSE `8 MHz`, or PLL `(Source * PLLN / PLLM) / PLLP`), `HCLK` (AHB prescaler), `PCLK1` (APB1 prescaler), and `PCLK2` (APB2 prescaler) dynamically from `RCC_CFGR` and `RCC_PLLCFGR`.
+
+### 4. Interrupt Controller & External Interrupts (`NVIC` & `EXTI`)
+* Configuring ARM Cortex-M4 `ISER`/`ICER` registers (32 IRQs per register) and 4-bit upper-nibble interrupt priorities in `IPR`.
+* Routing GPIO pins (`0–15`) through `SYSCFG->EXTICR[0..3]` to EXTI lines, configuring rising/falling/both edge triggers, and clearing pending interrupts safely.
+
+### 5. Serial Protocol Drivers (`SPI` & `I2C`)
+* **SPI**: Full-duplex, half-duplex, and simplex-RX modes; 8-bit/16-bit data frames; `CPOL`/`CPHA`; hardware vs. software slave management (`SSM`/`SSI`/`SSOE`); dummy frame generation during RX; polling transfers and an interrupt-driven state machine (`SPI_TransmitIT`, `SPI_ReceiveIT`, `SPI_TransmitReceiveIT`, `SPI_FinalProcess`) with `OVR` error handling.
+* **I2C**: Standard mode (100 kHz) and Fast mode (200/400 kHz with `2` and `16/9` duty cycles); automatic `CR2.FREQ`, `CCR`, and `TRISE` calculation from `PCLK1`; 7-bit/dual addressing; repeated START (`Sr`); Master polling sequences for **1-byte**, **2-byte (`POS` bit)**, and **N-byte (`BTF`)** reception per RM0090; plus interrupt-driven **Master** and **Slave** state machines (`EV` and `ER` IRQ handlers + `__weak` application callbacks).
+
+### 6. SWO / ITM Real-Time Debugging
+* Implementing `ITM_SendChar()` writing to `ITM_STIM0` (`0xE0000000`) when `ITM_TER` (`0xE0000E00`) bit 0 is enabled.
+* Retargeting newlib's `_write()` in `core/src/syscalls.c` so standard `printf()` prints directly to the **ITM Console** inside VSCode Cortex-Debug over SWD/SWO.
+
+---
+
+<a id="tools-and-prerequisites"></a>
+## 🛠️ Tools & Prerequisites
 
 ### Software
-* VSCode: [Download](https://code.visualstudio.com/download)
-* VSCode Extensions:
-    * Cortex-Debug
-    * C/C++
-* GNU ARM Toolchain (arm-none-eabi-gcc/gdb/ojdump/...): [Download](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
-* GNU Make: [Download](https://www.gnu.org/software/make/#download)
-* OpenOCD: [Download](https://github.com/openocd-org/openocd/releases)
-* Python: [Download](https://www.python.org/downloads/)
+* **VSCode**: [Download](https://code.visualstudio.com/download)
+  * Recommended extensions: **Cortex-Debug** (`marus25.cortex-debug`) and **C/C++** (`ms-vscode.cpptools`)
+* **GNU Arm Embedded Toolchain** (`arm-none-eabi-gcc`, `arm-none-eabi-gdb`, `arm-none-eabi-objdump`): [Download](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+* **GNU Make**: [Download](https://www.gnu.org/software/make/#download)
+* **OpenOCD**: [Download](https://github.com/openocd-org/openocd/releases)
+* **Python 3**: [Download](https://www.python.org/downloads/)
 
 ### Hardware
-
-* STM32F407VG-DISC1
-* ST-LINK
+* **STM32F407VG-DISC1** Discovery board (with integrated ST-LINK/V2) or compatible STM32F407VG target + ST-LINK programmer.
 
 ---
 
-<a id="build"></a>
-## 🚀 Build
+<a id="getting-started"></a>
+## 🚀 Getting Started (How to Use)
 
-#### Step 1
+### Option A: Using VSCode (Recommended)
 
-Download all required tools and applications.
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/dvtung0611/STM32-Embedded-Framework.git
+   cd STM32-Embedded-Framework
+   ```
+2. **Open the folder in VSCode**.
+3. **Update your ST-LINK serial number** (important if you use a different board):
+   Open [`boards/stm32f407vg-disc1/board.json`](boards/stm32f407vg-disc1/board.json) and replace `"serial"` with your ST-LINK's serial number (or remove `"openOCDLaunchCommands"` in the generated `launch.json` if you only have one ST-LINK connected).
+4. **Generate VSCode build & debug configurations**:
+   ```bash
+   python tools/generate_launch.py
+   ```
+   This generates `.vscode/tasks.json` (`Clean build/`, `Build stm32f407vg-disc1`, `Rebuild stm32f407vg-disc1`) and `.vscode/launch.json` (with SVD register view and ITM SWO console enabled).
+5. **Build, flash, and debug**:
+   Press **F5** in VSCode. It will automatically run `Rebuild stm32f407vg-disc1`, flash `build/stm32f407vg-disc1/firmware.elf` via OpenOCD, halt at `main()`, and open the **ITM Console** for `printf()` output.
 
-#### Step 2
+### Option B: Building & Debugging via CLI
 
-Clone repository
+* **Build firmware**:
+  ```bash
+  make BOARD=stm32f407vg-disc1
+  ```
+  Output binary & map file: `build/stm32f407vg-disc1/firmware.elf`
+* **Clean build artifacts**:
+  ```bash
+  make clean
+  ```
+* **Inspect ELF memory sections**:
+  ```bash
+  make elf-sections
+  ```
+* **Flash with OpenOCD**:
+  ```bash
+  openocd -f boards/stm32f407vg-disc1/openocd.cfg -c "program build/stm32f407vg-disc1/firmware.elf verify reset exit"
+  ```
+* **Manual GDB session**:
+  * Terminal 1: `make openocd`
+  * Terminal 2: `make gdb` → then `target extended-remote :3333`
 
-```bash
-git clone https://github.com/dvtung0611/STM32-Embedded-Framework.git
-```
+### Reusing Only the Drivers in Another Project (e.g., STM32CubeIDE)
 
-#### Step 3
+If you only want the bare-metal drivers in an existing project:
+1. Copy `drivers/stm32f407/` into your project.
+2. Add the include paths:
+   * `drivers/stm32f407/cpu/inc`
+   * `drivers/stm32f407/mcu/inc`
+3. Read the Doxygen comments inside each `*.h` file for parameter constraints, RM0090 references, and callback usage.
 
-Open repository with VSCode.
+---
 
-#### Step 4
+<a id="running-tests"></a>
+## 🧪 Running the Test Examples
 
-Generate VSCode launch configuration:
+By default, `Makefile` compiles [`tests/main.c`](tests/main.c) (currently configured as an I2C1 Slave interrupt-mode example). Additional standalone tests are organized by peripheral under `tests/`:
 
-```bash
-python tools/generate_launch.py
-```
+* **GPIO** (`tests/gpio/`):
+  * `led-toggle.c` — Onboard LED toggling
+  * `led-button.c` — Onboard user button polling to control LED
+  * `led-button-external.c` — External button & LED test
+* **EXTI & NVIC** (`tests/exti-and-nvic/`):
+  * `button-interrupt.c` — External interrupt trigger & NVIC priority handling
+* **SPI** (`tests/spi/`):
+  * `spi2-master-transmit-ssm.c` — SPI2 Master transmit with software slave management
+  * `spi2-master-transmit-message.c` — SPI2 Master blocking message transmit
+  * `spi2-master-receive-message.c` — SPI2 Master blocking message receive
+  * `spi2-master-full-duplex.c` — SPI2 Master simultaneous TX/RX
+  * `spi2-master-transmit-receive-cmd.c` — SPI2 Master command/response protocol
+* **I2C** (`tests/i2c/`):
+  * `i2c1-master-transmit-testing.c` — I2C1 Master polling transmit
+  * `i2c1-master-receive-testing.c` — I2C1 Master polling receive
+  * `i2c1-master-transmitIT-testing.c` — I2C1 Master interrupt-driven transmit
+  * `i2c1-master-receiveIT-testing.c` — I2C1 Master interrupt-driven receive
+  * `i2c1-slave-mode-testing.c` / `i2c1-slave-mode-testing2.c` — I2C1 Slave interrupt-driven responder
 
-#### Step 5
+To run any test file, copy its contents into `tests/main.c` (or point `SRC` in `Makefile` to that file) and rebuild.
 
-Press **F5**.
+---
 
-VSCode will automatically:
+<a id="adding-a-board"></a>
+## 🧩 Adding a New Board
 
-* Build firmware
-* Flash firmware
-* Start debugging
+The build system and VSCode generator support multiple boards out of the box:
+
+1. Create a folder `boards/<board-name>/`.
+2. Add:
+   * `board.mk` (`MCU_FAMILY`, `MCU_DEVICE`, `MCU`, `CPU`, `OPENOCD_FILE`, `LINKER_SCRIPT`, `STARTUP_FILE`, `CPU_FLAGS`)
+   * `board.json` (`name`, `board`, `mcu_device`, `svd`, `serial`, `openocd_cfg`, `cpu_frequency`, `swo_frequency`)
+   * `openocd.cfg`
+3. Ensure matching startup/linker/drivers exist under `core/<MCU_FAMILY>/` and `drivers/<MCU_FAMILY>/`.
+4. Regenerate VSCode configs and build:
+   ```bash
+   python tools/generate_launch.py
+   make BOARD=<board-name>
+   ```
 
 ---
 
 <a id="why-vscode"></a>
-## ❓ Why VSCode Instead of STM32CubeIDE?
+## ❓ Why VSCode + Makefile Instead of STM32CubeIDE?
 
-This project intentionally uses **VSCode + GNU Arm Toolchain + OpenOCD + Makefile** instead of STM32CubeIDE.
+This framework intentionally uses **VSCode + GNU Arm Toolchain + OpenOCD + Makefile** so every stage of firmware creation remains transparent:
 
-### Reasons
+* **Full visibility into the build pipeline**: Direct control over compiler flags (`-ffreestanding`, `-Wall -Wextra -Wshadow`), linker script memory mapping, startup code, and ELF memory usage.
+* **Vendor-independent & reproducible**: Standard tools (`gcc`, `make`, `openocd`, `gdb`) driven by source-controlled `Makefile` and `tools/generate_launch.py` instead of opaque IDE project files.
+* **Lightweight workflow**: Fast `Edit → Build → Flash → Debug` loop with peripheral register inspection via SVD and `printf()` trace via SWO/ITM.
 
-#### Better Understanding of the Build Process
-
-STM32CubeIDE hides many build steps behind its graphical interface.
-
-Using VSCode allows developers to directly understand:
-
-* GCC compilation
-* Linking process
-* Linker scripts
-* Startup code
-* ELF/BIN generation
-* Flashing and debugging workflows
-
-This helps build a deeper understanding of embedded software development.
-
----
-
-#### Vendor-Independent Development Environment
-
-The framework is designed to be independent of vendor-specific IDEs.
-
-Using standard tools such as:
-
-* GNU Arm Toolchain
-* OpenOCD
-* GDB
-* GNU Make
-
-makes the project easier to maintain, customize, and migrate across different environments.
-
----
-
-#### Reproducible Build System
-
-The entire build process is defined by source-controlled files:
-
-```text
-Makefile
-launch.json
-tasks.json
-```
-
-This allows every developer to build the project using the same configuration without relying on IDE-generated project files.
-
----
-
-#### Lightweight and Flexible
-
-VSCode provides a lightweight environment with access to a large ecosystem of extensions while avoiding the overhead of a full-featured IDE.
-
-The development workflow remains simple:
-
-```text
-Edit
-→ Build
-→ Flash
-→ Debug
-```
-
----
-
-#### Closer to Professional Embedded Development
-
-Many embedded projects in industry use:
-
-* GCC
-* Make/CMake
-* OpenOCD
-* GDB
-
-rather than vendor-specific IDEs.
-
-This project aims to expose developers to tools commonly used in professional embedded software development.
-
----
-
-#### Focus on Register-Level Programming
-
-Since the goal of this project is to learn:
-
-* ARM Cortex-M architecture
-* STM32 peripherals
-* Interrupt handling
-* Driver implementation
-
-using a lightweight editor and external toolchain helps keep attention on the firmware itself rather than IDE-generated code and configuration files.
-
----
-
-### STM32CubeIDE Is Still a Great Tool
-
-STM32CubeIDE is an excellent IDE and is highly recommended for:
-
-* Beginners
-* Rapid prototyping
-* HAL-based projects
-* STM32CubeMX integration
+*(STM32CubeIDE remains a great option for rapid prototyping and STM32CubeMX/HAL-based projects.)*
 
 ---
 
 <a id="drivers"></a>
-## 📚 Drivers
+## 📚 Drivers API Reference
 
-To understand how to use the APIs, please read function comments in the `*.h` files inside the `drivers/` folder. If you want to use these drivers in STM32CubeIDE, simply copy the `drivers/` directory into your project and configure the required include paths.
+Full parameter details, preconditions, and STM32 RM0090 / ARM Cortex-M4 section references are documented directly in each driver's `*.h` file.
 
 > [!NOTE]
->
-> These APIs are designed for:
->
-> * STM32F407VG MCU
-> * ARM Cortex-M4 Architecture
->
-> Other STM32 MCUs may provide more or fewer features.
->
-> Some APIs (such as DMA) depend on the specific MCU and Cortex-M architecture.
+> These drivers target **STM32F407VG (ARM Cortex-M4)**. Register layouts and peripheral counts may differ on other STM32 families.
 
-### MCU
+### MCU Drivers (`drivers/stm32f407/mcu/inc/`)
 
-#### GPIO
-
-Current APIs support:
-
-* Enable/Disable clock for a GPIO port
-```C
-void GPIO_PeriClock_Control(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
+#### RCC (`rcc-driver.h`)
+* Clock & reset control:
+```c
+RCC_FunctionStatus_t RCC_PeripheralClockControl(RCC_Peripheral_t peripheral, uint8_t EN_or_DI);
+RCC_FunctionStatus_t RCC_ResetPeripheral(RCC_Peripheral_t peripheral);
+```
+* Clock source & oscillator status:
+```c
+RCC_SystemClockSource_t RCC_GetSystemClockSource(void);
+RCC_PLLClockSource_t RCC_GetPLLClockSource(void);
+uint8_t RCC_IsHSIReady(void);
+uint8_t RCC_IsHSEReady(void);
+uint8_t RCC_IsPLLReady(void);
+RCC_FunctionStatus_t RCC_SetSystemClock(RCC_SystemClockSource_t source);
+RCC_FunctionStatus_t RCC_ClockSourceControl(RCC_SystemClockSource_t source, uint8_t EN_or_DI);
+```
+* Bus frequency queries:
+```c
+uint32_t RCC_GetSystemClockFreq(void);
+uint32_t RCC_GetHCLKFreq(void);
+uint32_t RCC_GetPCLK1Freq(void);
+uint32_t RCC_GetPCLK2Freq(void);
+uint32_t RCC_GetI2CClockFreq(void);
 ```
 
-* Initialize/De-initialize a GPIO port
-```C
+#### GPIO (`gpio-driver.h`)
+* Clock, init & de-init:
+```c
+void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
 void GPIO_Init(GPIO_Handle_t *pGPIO_Handle);
 void GPIO_DeInit(GPIO_RegDef_t *pGPIOx);
 ```
-
-* Read from an input pin/port
-```C
+* Pin & port I/O:
+```c
 uint8_t GPIO_ReadFrom_InputPin(GPIO_RegDef_t const *pGPIOx, GPIO_Pin_t PinNumber);
 uint16_t GPIO_ReadFrom_InputPort(GPIO_RegDef_t const *pGPIOx);
-```
-
-* Write to an output pin/port
-```C
 void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t Value);
 void GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value);
-```
-
-* Toggle an output pin
-```C
 void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
 ```
-
-* Lock a GPIO pin
-```C
+* Pin lock & port code mapping:
+```c
 void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
-```
-
-* Get GPIO port code
-```C
 GPIO_PortCode_t GPIO_GetPortCode(GPIO_RegDef_t *pGPIOx);
 ```
 
-#### EXTI
-
-Current APIs support:
-
-* Initialize/De-initialize EXTI
-```C
+#### EXTI (`exti-driver.h`)
+```c
 EXTI_FunctionStatus_t EXTI_Init(EXTI_Handle_t *pEXTI_Handle);
 EXTI_FunctionStatus_t EXTI_DeInit(EXTI_LineNumber_t LineNumber);
-```
-
-* Get pending interrupt flag
-```C
+EXTI_FunctionStatus_t EXTI_ClearPending(EXTI_LineNumber_t LineNumber);
 uint8_t EXTI_GetPending(EXTI_LineNumber_t LineNumber);
 ```
 
-* Clear pending interrupt flag
-```C
-EXTI_FunctionStatus_t EXTI_ClearPending(EXTI_LineNumber_t LineNumber);
-```
-
-#### SPI
-
-Current APIs support:
-
-* Enable/Disable clock for SPI
-```C
-void SPI_PeriClock_Control(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
-```
-
-* Initialize/De-initialize SPI
-```C
+#### SPI (`spi-driver.h`)
+* Clock, init, status & control:
+```c
+void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
 void SPI_Init(SPI_Handle_t *pSPI_Handle);
 void SPI_DeInit(SPI_RegDef_t *pSPIx);
-```
-
-* Get SPI flag status
-```C
 uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName);
-```
-
-* Enable/Disable SPI
-```C
 void SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
-```
-
-* Enable/Disable SSI bit
-```C
 void SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
-```
-
-* Enable/Disable SSOE bit
-```C
 void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
 ```
-
-* Handle SPI interrupt requests
-```C
-void SPI_IRQHandling(SPI_Handle_t *pSPI_Handle);
-```
-
-* Application event callback
-```C
-void SPI_ApplicationEventCallBack(SPI_Handle_t *pSPI_Handle, SPI_AppEvent_t SPI_AppEventFlag);
-```
-
-* Blocking APIs
-```C
+* Blocking (polling) APIs:
+```c
 SPI_FunctionStatus_t SPI_Transmit(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength);
 SPI_FunctionStatus_t SPI_Receive(SPI_RegDef_t *pSPIx, uint8_t *pRxBuffer, uint32_t RxLength);
 SPI_FunctionStatus_t SPI_TransmitReceive(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength, uint8_t *pRxBuffer, uint32_t RxLength);
 ```
-
-* Non-blocking APIs
-```C
+* Non-blocking (interrupt) APIs & callbacks:
+```c
 SPI_FunctionStatus_t SPI_TransmitIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffer, uint32_t TxLength);
 SPI_FunctionStatus_t SPI_ReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *pRxBuffer, uint32_t RxLength);
 SPI_FunctionStatus_t SPI_TransmitReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffer, uint32_t TxLength, uint8_t *pRxBuffer, uint32_t RxLength);
 SPI_FunctionStatus_t SPI_FinalProcess(SPI_Handle_t *pSPI_Handle);
+void SPI_IRQHandling(SPI_Handle_t *pSPI_Handle);
+void SPI_ApplicationEventCallBack(SPI_Handle_t *pSPI_Handle, SPI_AppEvent_t SPI_AppEventFlag);
 ```
 
-### CPU
+#### I2C (`i2c-driver.h`)
+* Clock, init, status & bus control:
+```c
+I2C_FunctionStatus_t I2C_PeripheralClockControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+I2C_FunctionStatus_t I2C_Init(I2C_Handle_t *pI2C_Handle);
+I2C_FunctionStatus_t I2C_DeInit(I2C_RegDef_t *pI2Cx);
+I2C_FunctionStatus_t I2C_PeripheralControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+uint8_t I2C_GetFlagStatus(I2C_RegDef_t *pI2Cx, uint32_t FlagName);
+I2C_FunctionStatus_t I2C_ACKConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+I2C_FunctionStatus_t I2C_POSConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
+void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
+void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
+```
+* Master polling APIs:
+```c
+I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+```
+* Master & Slave interrupt APIs, IRQ handlers & callbacks:
+```c
+I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
+void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
+void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
+void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
+void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
+void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
+void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+```
 
-#### NVIC
+### CPU Drivers (`drivers/stm32f407/cpu/inc/`)
 
-Current APIs support:
-
-* Enable/Disable interrupt request lines
-```C
+#### NVIC (`nvic-driver.h`)
+```c
 void NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI);
-```
-
-* Configure interrupt request priority
-```C
 void NVIC_IRQ_PriorityConfig(IRQNumber_t IRQNumber, NVIC_PriorityLevel IRQPriority);
 ```
+
+---
+
+<a id="roadmap"></a>
+## 🗺️ Roadmap / Reserved Modules
+
+The repository includes scaffolding for upcoming modules that are not implemented yet:
+* `boards/stm32f407vg-disc1/{inc,src}` & `config/stm32f407-config.h` — Board clock/pin-map abstractions
+* `core/inc/*` & `core/src/{assert.c,system.c}` — Runtime assertions and system initialization
+* `platform/debug/{fault,log}` — HardFault decoder and structured logging
+* `platform/ringbuffer/` & `platform/utils/` — Lock-free ring buffer and shared utilities
+* 10-bit addressing support in `i2c-driver.c` and `EXTI_MODE_EVENT` in `exti-driver.c`
 
 ---
 
 <a id="license"></a>
 ## 📄 License
 
-MIT License
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
