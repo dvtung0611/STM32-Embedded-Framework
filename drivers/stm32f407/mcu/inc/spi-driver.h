@@ -346,7 +346,9 @@ void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
  *
  *          This configuration is applied by modifying SPI registers: CR1
  * 
- * @note
+ * @note This function automatically enables the peripheral clock for pSPIx and resets
+ *       SPI_CR1 to SPI_CR1_RESET_VALUE before applying the new configuration.
+ *       Call this function while the SPI peripheral is disabled (SPE = 0).
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 28.5 SPI and I2S registers
@@ -375,9 +377,9 @@ void SPI_DeInit(SPI_RegDef_t *pSPIx);
  * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
  * @param FlagName Flag name in the SPI_SR (SPI Status Register) | @SPI_FLAG
  * 
- * @return uint8_t Flag status is set or reset
+ * @return uint8_t Flag status is set (1) or reset (0)
  * 
- * @note
+ * @note Reads the bit corresponding to FlagName directly from SPI_SR.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 28.5.3 SPI status register (SPI_SR)
@@ -395,7 +397,8 @@ uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName);
  *          0: Peripheral disable
  *          1: Peripheral enable
  * 
- * @note 
+ * @note Before disabling the SPI peripheral (SPE = 0), wait until TXE = 1 and BSY = 0
+ *       to avoid corrupting the last ongoing data frame.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 28.5.1 SPI control register 1 (SPI_CR1)
@@ -459,11 +462,10 @@ void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
  * 
  * @param pSPI_Handle Pointer to SPI handle structure
  * 
- * @details This function checks and handles SPI interrupt sources:
- *          - TXE  : Transmit buffer empty interrupt
- *          - RXNE : Receive buffer not empty interrupt
+ * @details This function checks and handles active SPI interrupt sources:
  *          - OVR  : Overrun error interrupt
- *          - MODF : Master mode fault interrupt
+ *          - RXNE : Receive buffer not empty interrupt
+ *          - TXE  : Transmit buffer empty interrupt
  * 
  *          For each interrupt source:
  *          - Check the corresponding status flag in SPI_SR register
@@ -471,10 +473,9 @@ void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
  *          - Call the appropriate internal interrupt handler
  * 
  *          Internal handlers:
- *          - SPI_TXE_InterruptHandle()
- *          - SPI_RXNE_InterruptHandle()
  *          - SPI_OVR_InterruptHandle()
- *          - SPI_MODF_InterruptHandle()
+ *          - SPI_RXNE_InterruptHandle()
+ *          - SPI_TXE_InterruptHandle()
  * 
  * @note This function should be called inside the actual SPI IRQ handler (SPIx_IRQHandler, x = 1, 2, 3)
  *       implemented in the application layer.
@@ -510,7 +511,7 @@ void SPI_ApplicationEventCallBack(SPI_Handle_t *pSPI_Handle, SPI_AppEvent_t SPI_
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Transmission completed successfully
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter or transfer error
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter or odd TxLength in 16-bit DFF mode
  * 
  * @details This function uses polling mode to transmit data frame-by-frame.
  *          The function waits until:
@@ -519,9 +520,14 @@ void SPI_ApplicationEventCallBack(SPI_Handle_t *pSPI_Handle, SPI_AppEvent_t SPI_
  *          - BSY flag is cleared before returning
  * 
  * @note The received data is discarded to prevent RX buffer overrun (OVR).
+ *       When 16-bit data frame format (SPI_DFF_16BITS) is selected, TxLength must be even.
  * 
  * @warning This is a blocking function. The CPU will wait until the entire
  *          transfer is completed.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.3 SPI status register (SPI_SR)
+ *                              Section 28.5.4 SPI data register (SPI_DR)
  */
 SPI_FunctionStatus_t SPI_Transmit(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength);
 
@@ -535,7 +541,7 @@ SPI_FunctionStatus_t SPI_Transmit(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint3
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Reception completed successfully
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter or transfer error
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter or odd RxLength in 16-bit DFF mode
  * 
  * @details SPI reception requires dummy frame transmission to generate clock.
  *          The function waits for:
@@ -543,7 +549,13 @@ SPI_FunctionStatus_t SPI_Transmit(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint3
  *          - RXNE before reading received data
  *          - BSY cleared before returning
  * 
+ * @note When 16-bit data frame format (SPI_DFF_16BITS) is selected, RxLength must be even.
+ * 
  * @warning This is a blocking function.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.3 SPI status register (SPI_SR)
+ *                              Section 28.5.4 SPI data register (SPI_DR)
  */
 SPI_FunctionStatus_t SPI_Receive(SPI_RegDef_t *pSPIx, uint8_t *pRxBuffer, uint32_t RxLength);
 
@@ -555,11 +567,11 @@ SPI_FunctionStatus_t SPI_Receive(SPI_RegDef_t *pSPIx, uint8_t *pRxBuffer, uint32
  * @param pTxBuffer  Pointer to transmit data buffer
  * @param TxLength   Number of bytes to transmit
  * @param pRxBuffer  Pointer to receive data buffer
- * @param RxLength   Number of bytes to receive
+ * @param RxLength   Number of bytes to receive (must equal TxLength)
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Transfer completed successfully
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter or transfer error
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid parameter, mismatched lengths, or odd length in 16-bit DFF mode
  * 
  * @details SPI transmit and receive operations occur simultaneously.
  *          The function waits for:
@@ -567,7 +579,14 @@ SPI_FunctionStatus_t SPI_Receive(SPI_RegDef_t *pSPIx, uint8_t *pRxBuffer, uint32
  *          - RXNE before reading received data
  *          - BSY cleared before returning
  * 
+ * @note TxLength and RxLength must be equal. When 16-bit data frame format
+ *       (SPI_DFF_16BITS) is selected, both lengths must be even.
+ * 
  * @warning This is a blocking function.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.3 SPI status register (SPI_SR)
+ *                              Section 28.5.4 SPI data register (SPI_DR)
  */
 SPI_FunctionStatus_t SPI_TransmitReceive(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength, uint8_t *pRxBuffer, uint32_t RxLength);
 
@@ -576,20 +595,28 @@ SPI_FunctionStatus_t SPI_TransmitReceive(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer
  * @brief  Transmit data over SPI using interrupt mode
  * 
  * @param  pSPI_Handle Pointer to SPI handle structure
- * @param  pTxBuffer Pointer to transmit data buffer
- * @param  TxLength Length of data to transmit (in bytes)
+ * @param  pTxBuffer   Pointer to transmit data buffer
+ * @param  TxLength    Length of data to transmit (in bytes)
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Transmission started successfully
  *         - SPI_FUNC_STATUS_BUSY              : SPI peripheral is busy
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters or odd TxLength in 16-bit DFF mode
  * 
  * @details
  *  - This function initializes an interrupt-based transmit operation.
  *  - TXE interrupt is used to load data into the data register.
  *  - RXNE interrupt is enabled to clear received dummy data generated
  *    during SPI transmission.
- *  - ERR interrupt is enabled to detect SPI errors such as OVR, MODF, etc.
+ *  - ERR interrupt is enabled to detect SPI errors such as OVR.
+ * 
+ * @note The handle state must be SPI_PERI_STATE_READY. When 16-bit DFF is selected,
+ *       TxLength must be even. Call SPI_FinalProcess() after all bytes are queued
+ *       to wait for BSY clear and finalize the transfer.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.2 SPI control register 2 (SPI_CR2)
+ *                              Section 28.5.3 SPI status register (SPI_SR)
  */
 SPI_FunctionStatus_t SPI_TransmitIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffer, uint32_t TxLength);
 
@@ -598,13 +625,13 @@ SPI_FunctionStatus_t SPI_TransmitIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffe
  * @brief  Receive data over SPI using interrupt mode
  * 
  * @param  pSPI_Handle Pointer to SPI handle structure
- * @param  pRxBuffer Pointer to receive data buffer
- * @param  RxLength Length of data to receive (in bytes)
+ * @param  pRxBuffer   Pointer to receive data buffer
+ * @param  RxLength    Length of data to receive (in bytes)
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Reception started successfully
  *         - SPI_FUNC_STATUS_BUSY              : SPI peripheral is busy
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters or odd RxLength in 16-bit DFF mode
  * 
  * @details
  *  - This function initializes an interrupt-based receive operation.
@@ -612,7 +639,14 @@ SPI_FunctionStatus_t SPI_TransmitIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffe
  *    to generate clock pulses for reception.
  *  - RXNE interrupt is used to retrieve received data from the data register.
  *  - TXE interrupt is enabled to continuously send dummy frames.
- *  - ERR interrupt is enabled to detect SPI errors such as OVR, MODF, etc.
+ *  - ERR interrupt is enabled to detect SPI errors such as OVR.
+ * 
+ * @note The handle state must be SPI_PERI_STATE_READY. When 16-bit DFF is selected,
+ *       RxLength must be even. Call SPI_FinalProcess() to finalize the transfer.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.2 SPI control register 2 (SPI_CR2)
+ *                              Section 28.5.3 SPI status register (SPI_SR)
  */
 SPI_FunctionStatus_t SPI_ReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *pRxBuffer, uint32_t RxLength);
 
@@ -621,21 +655,29 @@ SPI_FunctionStatus_t SPI_ReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *pRxBuffer
  * @brief  Transmit and receive data simultaneously over SPI using interrupt mode
  * 
  * @param  pSPI_Handle Pointer to SPI handle structure
- * @param  pTxBuffer Pointer to transmit data buffer
- * @param  TxLength Length of data to transmit (in bytes)
- * @param  pRxBuffer Pointer to receive data buffer
- * @param  RxLength Length of data to receive (in bytes)
+ * @param  pTxBuffer   Pointer to transmit data buffer
+ * @param  TxLength    Length of data to transmit (in bytes)
+ * @param  pRxBuffer   Pointer to receive data buffer
+ * @param  RxLength    Length of data to receive (in bytes, must equal TxLength)
  * 
  * @return SPI_FunctionStatus_t
  *         - SPI_FUNC_STATUS_OK                : Full-duplex transfer started successfully
  *         - SPI_FUNC_STATUS_BUSY              : SPI peripheral is busy
- *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters, mismatched lengths, or odd length in 16-bit DFF mode
  * 
  * @details
  *  - This function initializes an interrupt-based full-duplex SPI transfer.
  *  - TXE interrupt is used to transmit data frames.
  *  - RXNE interrupt is used to receive incoming data frames.
- *  - ERR interrupt is enabled to detect SPI errors such as OVR, MODF, etc.
+ *  - ERR interrupt is enabled to detect SPI errors such as OVR.
+ * 
+ * @note The handle state must be SPI_PERI_STATE_READY, and TxLength must equal RxLength.
+ *       When 16-bit DFF is selected, both lengths must be even. Call SPI_FinalProcess()
+ *       to finalize the transfer.
+ * 
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 28.5.2 SPI control register 2 (SPI_CR2)
+ *                              Section 28.5.3 SPI status register (SPI_SR)
  */
 SPI_FunctionStatus_t SPI_TransmitReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffer, uint32_t TxLength, uint8_t *pRxBuffer, uint32_t RxLength);
 

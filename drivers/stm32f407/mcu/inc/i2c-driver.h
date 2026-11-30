@@ -27,6 +27,8 @@
 #define I2C_CCR_RESET_VALUE                 (0x00U)
 #define I2C_TRISE_RESET_VALUE               (0x02U)
 
+#define I2C_TRISE_MASK                      (0x3FU)
+
 
 /* ================================================== BIT POSITION ================================================== */
 
@@ -140,10 +142,12 @@
  * @I2C_FLAG_ENCODING
  * 
  * [31:16] : Register Offset
- * [15:0]  : Bit Position
+ * [15:0]  : Flag Position
  */
-#define I2C_FLAG_SR1           (1U << 16U)
-#define I2C_FLAG_SR2           (2U << 16U)
+#define I2C_FLAG_SR1            (1U << 16U)
+#define I2C_FLAG_SR2            (2U << 16U)
+#define I2C_SR_MASK             (0xFFFF0000U)
+#define I2C_FLAGPOS_MASK        (0x0000FFFFU)
 
 
 /**
@@ -188,6 +192,16 @@ typedef enum
     I2C_SCL_SPEED_FAST_MODE_200K = 200000U,
     I2C_SCL_SPEED_FAST_MODE_400K = 400000U
 } I2C_SCLSpeed_t;
+
+
+/**
+ * @I2C_MAX_RISE_TIME
+ */
+typedef enum
+{
+    I2C_MAX_RISE_TIME_STANDARD_NS = 1000U,
+    I2C_MAX_RISE_TIME_FAST_NS = 300U
+} I2C_Max_RiseTime_t;
 
 
 /**
@@ -251,6 +265,16 @@ typedef enum
 
 
 /**
+ * @I2C_SR (REPEATED START)
+ */
+typedef enum
+{
+    I2C_SR_DISABLE = 0U,
+    I2C_SR_ENABLE
+} I2C_SR_t;
+
+
+/**
  * @I2C_FUNCTION_STATUS
  */
 typedef enum
@@ -260,6 +284,62 @@ typedef enum
     I2C_FUNC_STATUS_ERROR,
     I2C_FUNC_STATUS_INVALID_PARAMETER
 } I2C_FunctionStatus_t;
+
+
+/**
+ * @I2C_APP_STATUS
+ */
+typedef enum
+{
+    I2C_APP_STATUS_READY = 0U,
+    I2C_APP_STATUS_EV_TX,                   // Master mode
+    I2C_APP_STATUS_EV_RX,                   // Master mode
+    I2C_APP_STATUS_EV_TX_COMPLETE,          // Master mode
+    I2C_APP_STATUS_EV_RX_COMPLETE,          // Master mode
+    I2C_APP_STATUS_EV_TX_REQUEST,           // Slave mode
+    I2C_APP_STATUS_EV_RX_REQUEST,           // Slave mode
+    I2C_APP_STATUS_EV_STOP_DETECTION,       // Slave mode
+    I2C_APP_STATUS_EV_AF_DETECTION,         // Slave mode
+    I2C_APP_STATUS_ER_BERR,
+    I2C_APP_STATUS_ER_ARLO,
+    I2C_APP_STATUS_ER_AF,
+    I2C_APP_STATUS_ER_OVR,
+    I2C_APP_STATUS_ER_PECERR,
+    I2C_APP_STATUS_ER_TIMEOUT,
+    I2C_APP_STATUS_ER_SMBALERT
+} I2C_AppState_t;
+
+
+/**
+ * @I2C_IRQ_EVENT
+ */
+typedef enum
+{
+    I2C_IRQ_EVENT_NONE = 0U,
+    I2C_IRQ_EVENT_SB = 1U,
+    I2C_IRQ_EVENT_ADDR = 2U,
+    I2C_IRQ_EVENT_ADD10 = 4U,
+    I2C_IRQ_EVENT_STOPF = 8U,
+    I2C_IRQ_EVENT_BTF = 16U,
+    I2C_IRQ_EVENT_RXNE = 32U,
+    I2C_IRQ_EVENT_TXE = 64U
+} I2C_IRQEvent_t;
+
+
+/**
+ * @I2C_IRQ_ERROR
+ */
+typedef enum
+{
+    I2C_IRQ_ERROR_NONE = 0U,
+    I2C_IRQ_ERROR_BERR = 1U,
+    I2C_IRQ_ERROR_ARLO = 2U,
+    I2C_IRQ_ERROR_AF = 4U,
+    I2C_IRQ_ERROR_OVR = 8U,
+    I2C_IRQ_ERROR_PECERR = 16U,
+    I2C_IRQ_ERROR_TIMEOUT = 32U,
+    I2C_IRQ_ERROR_SMBALERT = 64U
+} I2C_IRQError_t;
 
 
 /* =================================================== STRUCTURES =================================================== */
@@ -289,10 +369,25 @@ typedef struct
 } I2C_Config_t;
 
 
+/**
+ * @brief I2C handle structure
+ *
+ * @details This structure is used to configure and operate the I2C peripheral,
+ *          including peripheral base address, configuration settings,
+ *          data buffers, transfer lengths, and interrupt communication state.
+ */
 typedef struct
 {
-    I2C_RegDef_t *pI2Cx;        /*!< Pointer to I2C peripheral (I2C1, I2C2,...) */
-    I2C_Config_t I2C_Config;    /*!< I2C configuration settings */
+    I2C_RegDef_t *pI2Cx;            /*!< Pointer to I2C peripheral (I2C1, I2C2,...) */
+    I2C_Config_t I2C_Config;        /*!< I2C configuration settings */
+
+    __IO uint8_t *pTxBuffer;         /*!< Tx bufer address */
+    __IO uint8_t *pRxBuffer;         /*!< Rx bufer address */
+    __IO uint32_t TxLen;             /*!< To store Tx len */
+    __IO uint32_t RxLen;             /*!< To store Rx len */
+    __IO I2C_AppState_t TxRxState;   /*!< To store communication state */
+    __IO uint8_t DevAddr;            /*!< Slave/Device address */
+    __IO I2C_SR_t Sr;                /*!< repeated start value */
 } I2C_Handle_t;
 
 
@@ -412,8 +507,8 @@ I2C_FunctionStatus_t I2C_PeripheralControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI
 /**
  * @brief Returns the flag status of the I2C peripheral
  * 
- * @param pI2Cx    Pointer to I2C peripheral (I2C1, I2C2,...)
- * @param FlagName Flag name in the I2C_SRx (x = 1 or 2) | @I2C_SR1_FLAG / @I2C_SR2_FLAG
+ * @param pI2Cx    Pointer to I2C peripheral (I2Cx)
+ * @param FlagName Flag name (I2C_FLAG_x)
  * 
  * @return uint8_t Flag status is set or reset
  * 
@@ -423,7 +518,365 @@ I2C_FunctionStatus_t I2C_PeripheralControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI
  * - RM0090 Reference Manual,   Section 27.6.6 I2C Status register 1 (I2C_SR1)
  *                              Section 27.6.7 I2C Status register 2 (I2C_SR2)
  */
-uint8_t I2C_GetFlagStatus(I2C_RegDef_t *pI2Cx, uint8_t FlagName);
+uint8_t I2C_GetFlagStatus(I2C_RegDef_t *pI2Cx, uint32_t FlagName);
+
+
+/**
+ * @brief  Enable or disable ACK generation in I2C peripheral.
+ * 
+ * @param pI2Cx Pointer to I2C peripheral (I2C1, I2C2,...)
+ * @param EN_or_DI ENABLE or DISABLE macro
+ * 
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK    : Enable/Disable operation succeeded
+ *         - I2C_FUNC_STATUS_ERROR : Enable/Disable operation failed
+ * 
+ * @note   This function configures the ACK bit (CR1.ACK).
+ *         When ACK is enabled, the I2C peripheral automatically
+ *         acknowledges received bytes.
+ * 
+ *         In Master Receiver mode:
+ *         - ACK = 1 : Continue receiving next byte.
+ *         - ACK = 0 : NACK the next received byte, typically used
+ *                     before receiving the last byte.
+ */
+I2C_FunctionStatus_t I2C_ACKConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+
+
+/**
+ * @brief  Configure the POS (Acknowledge Position) bit
+ * @param  pI2Cx: Pointer to the I2C peripheral
+ * @param  EN_or_DI:
+ *         - ENABLE  : Enable POS
+ *         - DISABLE : Disable POS
+ * 
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK
+ *         - I2C_FUNC_STATUS_ERROR
+ *
+ * @note
+ * The POS bit is used only for 2-byte reception in Master Receiver mode.
+ * It determines whether the ACK/NACK bit applies to the current byte or
+ * the next byte received.
+ */
+I2C_FunctionStatus_t I2C_POSConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+
+
+/**
+ * @brief Check the BUSY status of the I2C bus.
+ * 
+ * @param pI2Cx Pointer to the I2C peripheral.
+ * 
+ * @return - 1: Communication is ongoing on the bus.
+ *         - 0: No communication on the bus.
+ * 
+ * @note
+ * The BUSY flag is updated by hardware, even when the
+ * I2C peripheral is disabled (PE = 0).
+ */
+uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
+
+
+/**
+ * @brief  Send data to an I2C slave device in Master mode (Polling)
+ * @param  pI2C_Handle: Pointer to the I2C handle structure.
+ * @param  pTxBuffer: Pointer to the transmit buffer.
+ * @param  DataLength: Number of bytes to transmit.
+ * @param  SlaveAddress: 7-bit slave address.
+ * @param  Sr: Repeated START control.
+ *         - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *         - I2C_SR_DISABLE : Generate STOP after transmission
+ * 
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK
+ *         - I2C_FUNC_STATUS_ERROR
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER
+ * 
+ * @note
+ * This function transmits data in polling mode and follows the
+ * transmission sequence recommended in the STM32 RM0090 Reference Manual
+ */
+I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+/**
+ * @brief  Receive data from an I2C slave device in Master mode (Polling)
+ * @param  pI2C_Handle: Pointer to the I2C handle structure.
+ * @param  pRxBuffer: Pointer to the receive buffer.
+ * @param  DataLength: Number of bytes to receive.
+ * @param  SlaveAddress: 7-bit slave address.
+ * @param  Sr: Repeated START control.
+ *         - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *         - I2C_SR_DISABLE : Generate STOP after reception
+ * 
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK
+ *         - I2C_FUNC_STATUS_ERROR
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER
+ * 
+ * @note
+ * This function supports three reception procedures:
+ * - 1-byte reception
+ * - 2-byte reception (using POS bit)
+ * - Multi-byte reception (N > 2 bytes)
+ * 
+ * The implementation follows the reception sequence recommended in the STM32 RM0090 Reference Manual
+ */
+I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+/**
+ * @brief Send data to an I2C slave device in Master mode (Interrupt)
+ *
+ * @param pI2C_Handle  Pointer to the I2C handle structure.
+ * @param pTxBuffer    Pointer to the transmit data buffer.
+ * @param DataLength   Number of bytes to transmit.
+ * @param SlaveAddress 7-bit slave address.
+ * @param Sr           Repeated START control:
+ *                     - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *                     - I2C_SR_DISABLE : Generate STOP after transmission
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : Transmission started successfully
+ *         - I2C_FUNC_STATUS_BUSY              : I2C peripheral is busy with another transfer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *
+ * @details Initializes a non-blocking Master transmission by storing transfer parameters
+ *          in the handle, generating a START condition, and enabling the I2C event,
+ *          buffer, and error interrupts (ITEVTEN, ITBUFEN, ITERREN) in I2C_CR2.
+ *
+ * @note The I2C handle state must be I2C_APP_STATUS_READY before calling this function.
+ *       Completion and errors are reported via I2C_AppEventCallBack() and I2C_AppErrorCallBack().
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.3.3 I2C Master mode
+ *                              Section 27.6.2 I2C Control register 2 (I2C_CR2)
+ */
+I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+/**
+ * @brief Receive data from an I2C slave device in Master mode (Interrupt)
+ *
+ * @param pI2C_Handle  Pointer to the I2C handle structure.
+ * @param pRxBuffer    Pointer to the receive data buffer.
+ * @param DataLength   Number of bytes to receive.
+ * @param SlaveAddress 7-bit slave address.
+ * @param Sr           Repeated START control:
+ *                     - I2C_SR_ENABLE  : Keep the bus busy (no STOP generated)
+ *                     - I2C_SR_DISABLE : Generate STOP after reception
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : Reception started successfully
+ *         - I2C_FUNC_STATUS_BUSY              : I2C peripheral is busy with another transfer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *
+ * @details Initializes a non-blocking Master reception by storing transfer parameters
+ *          in the handle, generating a START condition, and enabling the I2C event,
+ *          buffer, and error interrupts (ITEVTEN, ITBUFEN, ITERREN) in I2C_CR2.
+ *
+ * @note The I2C handle state must be I2C_APP_STATUS_READY before calling this function.
+ *       Completion and errors are reported via I2C_AppEventCallBack() and I2C_AppErrorCallBack().
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.3.3 I2C Master mode
+ *                              Section 27.6.2 I2C Control register 2 (I2C_CR2)
+ */
+I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr);
+
+
+/**
+ * @brief Handle I2C event interrupts
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @details Evaluates enabled event interrupt flags in I2C_SR1 (SB, ADDR, ADD10,
+ *          BTF, RXNE, TXE, STOPF) and dispatches the corresponding internal handler
+ *          for both Master and Slave modes.
+ *
+ * @note This function should be called inside the MCU's I2Cx_EV_IRQHandler()
+ *       (x = 1, 2, 3) implemented in the application layer.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.4 I2C interrupts
+ *                              Section 27.6.2 I2C Control register 2 (I2C_CR2)
+ *                              Section 27.6.6 I2C Status register 1 (I2C_SR1)
+ *                              Section 27.6.7 I2C Status register 2 (I2C_SR2)
+ */
+void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
+
+
+/**
+ * @brief Handle I2C error interrupts
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @details Evaluates enabled error interrupt flags in I2C_SR1 (BERR, ARLO, AF,
+ *          OVR, PECERR, TIMEOUT, SMBALERT), clears the active error flag, and
+ *          notifies the application via I2C_AppErrorCallBack() (or
+ *          I2C_AppEventCallBack() with I2C_APP_STATUS_EV_AF_DETECTION when AF
+ *          occurs in Slave mode).
+ *
+ * @note This function should be called inside the MCU's I2Cx_ER_IRQHandler()
+ *       (x = 1, 2, 3) implemented in the application layer.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.4 I2C interrupts
+ *                              Section 27.6.2 I2C Control register 2 (I2C_CR2)
+ *                              Section 27.6.6 I2C Status register 1 (I2C_SR1)
+ */
+void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
+
+
+/**
+ * @brief Application callback function for I2C communication events
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ * @param AppState    Application event state | @I2C_APP_STATUS
+ *
+ * @details Executed by the I2C driver when an interrupt event occurs during
+ *          non-blocking Master or Slave communication (e.g. TX/RX complete,
+ *          Slave TX/RX request, STOP detection, or Slave AF detection).
+ *
+ * @note This function is declared as __weak inside the driver source file,
+ *       allowing the application to override it with a custom implementation.
+ */
+void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+
+
+/**
+ * @brief Application callback function for I2C error events
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ * @param AppState    Application error state | @I2C_APP_STATUS
+ *
+ * @details Executed by the I2C driver when an error interrupt occurs
+ *          (e.g. BERR, ARLO, AF in Master mode, OVR, PECERR, TIMEOUT, SMBALERT).
+ *
+ * @note This function is declared as __weak inside the driver source file,
+ *       allowing the application to override it with a custom implementation.
+ */
+void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
+
+
+/**
+ * @brief Generate a START condition on the I2C bus
+ *
+ * @param pI2Cx Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
+ *
+ * @details Sets the START bit (CR1.START) to initiate a START or repeated START
+ *          condition on the I2C bus.
+ *
+ * @note Hardware clears the START bit after the START condition is sent or when
+ *       PE = 0.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.6.1 I2C Control register 1 (I2C_CR1)
+ */
+void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
+
+
+/**
+ * @brief Generate a STOP condition on the I2C bus
+ *
+ * @param pI2Cx Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
+ *
+ * @details Sets the STOP bit (CR1.STOP) to release the bus after the current
+ *          byte transfer or after the current START condition in Master mode.
+ *
+ * @note In Slave mode, setting STOP releases the SCL and SDA lines back to idle.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.6.1 I2C Control register 1 (I2C_CR1)
+ */
+void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
+
+
+/**
+ * @brief Close an ongoing interrupt-driven I2C transmission
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
+ *          ITEVTEN, ITERREN) in I2C_CR2 and resets Tx buffer pointer, TxLen,
+ *          and TxRxState back to I2C_APP_STATUS_READY.
+ *
+ * @note Typically called internally at the end of Master TX IT, or by the
+ *       application to abort an active TX transfer.
+ */
+void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
+
+
+/**
+ * @brief Close an ongoing interrupt-driven I2C reception
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
+ *          ITEVTEN, ITERREN) in I2C_CR2, resets Rx buffer pointer, RxLen,
+ *          and TxRxState back to I2C_APP_STATUS_READY, clears the POS bit, and
+ *          restores ACK configuration if enabled in I2C_Config.
+ *
+ * @note Typically called internally at the end of Master RX IT, or by the
+ *       application to abort an active RX transfer.
+ */
+void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
+
+
+/**
+ * @brief Send one byte of data in I2C Slave mode
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ * @param pTxBuffer   Pointer to the byte to transmit.
+ *
+ * @details Writes the data byte pointed to by pTxBuffer into the I2C Data
+ *          Register (I2C_DR).
+ *
+ * @note Intended to be called inside I2C_AppEventCallBack() upon receiving
+ *       I2C_APP_STATUS_EV_TX_REQUEST.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode
+ *                              Section 27.6.5 I2C Data register (I2C_DR)
+ */
+void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
+
+
+/**
+ * @brief Receive one byte of data in I2C Slave mode
+ *
+ * @param pI2C_Handle Pointer to the I2C handle structure.
+ * @param pRxBuffer   Pointer to the variable where the received byte is stored.
+ *
+ * @details Reads one byte from the I2C Data Register (I2C_DR) into *pRxBuffer.
+ *
+ * @note Intended to be called inside I2C_AppEventCallBack() upon receiving
+ *       I2C_APP_STATUS_EV_RX_REQUEST.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode
+ *                              Section 27.6.5 I2C Data register (I2C_DR)
+ */
+void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
+
+
+/**
+ * @brief Enable or disable interrupts for I2C Slave mode
+ *
+ * @param pI2Cx    Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
+ * @param EN_or_DI ENABLE or DISABLE macro.
+ *
+ * @details Sets or clears the ITERREN, ITEVTEN, and ITBUFEN bits in I2C_CR2
+ *          so the peripheral can respond to Slave address match, data, STOP,
+ *          and error events via interrupts.
+ *
+ * @note Ensure the corresponding NVIC IRQ lines for I2Cx_EV and I2Cx_ER are
+ *       also enabled before enabling Slave interrupts.
+ *
+ * Refer to:
+ * - RM0090 Reference Manual,   Section 27.6.2 I2C Control register 2 (I2C_CR2)
+ */
+void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
