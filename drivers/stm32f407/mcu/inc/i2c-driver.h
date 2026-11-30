@@ -287,26 +287,26 @@ typedef enum
 
 
 /**
- * @I2C_APP_STATUS
+ * @I2C_APP_STATE
  */
 typedef enum
 {
-    I2C_APP_STATUS_READY = 0U,
-    I2C_APP_STATUS_EV_TX,                   // Master mode
-    I2C_APP_STATUS_EV_RX,                   // Master mode
-    I2C_APP_STATUS_EV_TX_COMPLETE,          // Master mode
-    I2C_APP_STATUS_EV_RX_COMPLETE,          // Master mode
-    I2C_APP_STATUS_EV_TX_REQUEST,           // Slave mode
-    I2C_APP_STATUS_EV_RX_REQUEST,           // Slave mode
-    I2C_APP_STATUS_EV_STOP_DETECTION,       // Slave mode
-    I2C_APP_STATUS_EV_AF_DETECTION,         // Slave mode
-    I2C_APP_STATUS_ER_BERR,
-    I2C_APP_STATUS_ER_ARLO,
-    I2C_APP_STATUS_ER_AF,
-    I2C_APP_STATUS_ER_OVR,
-    I2C_APP_STATUS_ER_PECERR,
-    I2C_APP_STATUS_ER_TIMEOUT,
-    I2C_APP_STATUS_ER_SMBALERT
+    I2C_APP_STATE_READY = 0U,
+    I2C_APP_STATE_EV_TX,                   // Master mode
+    I2C_APP_STATE_EV_RX,                   // Master mode
+    I2C_APP_STATE_EV_TX_COMPLETE,          // Master mode
+    I2C_APP_STATE_EV_RX_COMPLETE,          // Master mode
+    I2C_APP_STATE_EV_TX_REQUEST,           // Slave mode
+    I2C_APP_STATE_EV_RX_REQUEST,           // Slave mode
+    I2C_APP_STATE_EV_STOP_DETECTION,       // Slave mode
+    I2C_APP_STATE_EV_AF_DETECTION,         // Slave mode
+    I2C_APP_STATE_ER_BERR,
+    I2C_APP_STATE_ER_ARLO,
+    I2C_APP_STATE_ER_AF,
+    I2C_APP_STATE_ER_OVR,
+    I2C_APP_STATE_ER_PECERR,
+    I2C_APP_STATE_ER_TIMEOUT,
+    I2C_APP_STATE_ER_SMBALERT
 } I2C_AppState_t;
 
 
@@ -645,7 +645,7 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
  *          in the handle, generating a START condition, and enabling the I2C event,
  *          buffer, and error interrupts (ITEVTEN, ITBUFEN, ITERREN) in I2C_CR2.
  *
- * @note The I2C handle state must be I2C_APP_STATUS_READY before calling this function.
+ * @note The I2C handle state must be I2C_APP_STATE_READY before calling this function.
  *       Completion and errors are reported via I2C_AppEventCallBack() and I2C_AppErrorCallBack().
  *
  * Refer to:
@@ -675,7 +675,7 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
  *          in the handle, generating a START condition, and enabling the I2C event,
  *          buffer, and error interrupts (ITEVTEN, ITBUFEN, ITERREN) in I2C_CR2.
  *
- * @note The I2C handle state must be I2C_APP_STATUS_READY before calling this function.
+ * @note The I2C handle state must be I2C_APP_STATE_READY before calling this function.
  *       Completion and errors are reported via I2C_AppEventCallBack() and I2C_AppErrorCallBack().
  *
  * Refer to:
@@ -714,7 +714,7 @@ void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
  * @details Evaluates enabled error interrupt flags in I2C_SR1 (BERR, ARLO, AF,
  *          OVR, PECERR, TIMEOUT, SMBALERT), clears the active error flag, and
  *          notifies the application via I2C_AppErrorCallBack() (or
- *          I2C_AppEventCallBack() with I2C_APP_STATUS_EV_AF_DETECTION when AF
+ *          I2C_AppEventCallBack() with I2C_APP_STATE_EV_AF_DETECTION when AF
  *          occurs in Slave mode).
  *
  * @note This function should be called inside the MCU's I2Cx_ER_IRQHandler()
@@ -732,7 +732,7 @@ void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
  * @brief Application callback function for I2C communication events
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
- * @param AppState    Application event state | @I2C_APP_STATUS
+ * @param AppState    Application event state | @I2C_APP_STATE
  *
  * @details Executed by the I2C driver when an interrupt event occurs during
  *          non-blocking Master or Slave communication (e.g. TX/RX complete,
@@ -748,7 +748,7 @@ void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
  * @brief Application callback function for I2C error events
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
- * @param AppState    Application error state | @I2C_APP_STATUS
+ * @param AppState    Application error state | @I2C_APP_STATE
  *
  * @details Executed by the I2C driver when an error interrupt occurs
  *          (e.g. BERR, ARLO, AF in Master mode, OVR, PECERR, TIMEOUT, SMBALERT).
@@ -799,7 +799,7 @@ void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
  *
  * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
  *          ITEVTEN, ITERREN) in I2C_CR2 and resets Tx buffer pointer, TxLen,
- *          and TxRxState back to I2C_APP_STATUS_READY.
+ *          and TxRxState back to I2C_APP_STATE_READY.
  *
  * @note Typically called internally at the end of Master TX IT, or by the
  *       application to abort an active TX transfer.
@@ -814,7 +814,7 @@ void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
  *
  * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
  *          ITEVTEN, ITERREN) in I2C_CR2, resets Rx buffer pointer, RxLen,
- *          and TxRxState back to I2C_APP_STATUS_READY, clears the POS bit, and
+ *          and TxRxState back to I2C_APP_STATE_READY, clears the POS bit, and
  *          restores ACK configuration if enabled in I2C_Config.
  *
  * @note Typically called internally at the end of Master RX IT, or by the
@@ -833,7 +833,7 @@ void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
  *          Register (I2C_DR).
  *
  * @note Intended to be called inside I2C_AppEventCallBack() upon receiving
- *       I2C_APP_STATUS_EV_TX_REQUEST.
+ *       I2C_APP_STATE_EV_TX_REQUEST.
  *
  * Refer to:
  * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode
@@ -851,7 +851,7 @@ void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
  * @details Reads one byte from the I2C Data Register (I2C_DR) into *pRxBuffer.
  *
  * @note Intended to be called inside I2C_AppEventCallBack() upon receiving
- *       I2C_APP_STATUS_EV_RX_REQUEST.
+ *       I2C_APP_STATE_EV_RX_REQUEST.
  *
  * Refer to:
  * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode

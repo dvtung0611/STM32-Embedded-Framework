@@ -124,13 +124,13 @@ void I2C1_ER_IRQHandler(void)
 
 void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState)
 {
-    if (AppState == I2C_APP_STATUS_EV_TX_COMPLETE)
+    if (AppState == I2C_APP_STATE_EV_TX_COMPLETE)
         printf("Tx Complete!\n");
-    else if (AppState == I2C_APP_STATUS_EV_RX_COMPLETE)
+    else if (AppState == I2C_APP_STATE_EV_RX_COMPLETE)
         printf("Rx Complete!\n");
-    else if (AppState == I2C_APP_STATUS_EV_STOP_DETECTION)
+    else if (AppState == I2C_APP_STATE_EV_STOP_DETECTION)
         printf("Stop detection\n");
-    else if (AppState == I2C_APP_STATUS_EV_AF_DETECTION)
+    else if (AppState == I2C_APP_STATE_EV_AF_DETECTION)
     {
         printf("AF detection:\n");
         printf("temp = %d\n", temp);
@@ -151,7 +151,7 @@ void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState)
 
         printf("count = %d\n", count);
     }
-    else if (AppState == I2C_APP_STATUS_EV_TX_REQUEST)
+    else if (AppState == I2C_APP_STATE_EV_TX_REQUEST)
     {
         if (command_code == 0x51)
         {
@@ -161,7 +161,7 @@ void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState)
         else if (command_code == 0x52)
             I2C_SlaveSendData(pI2C_Handle, &data[count++]);
     }
-    else if (AppState == I2C_APP_STATUS_EV_RX_REQUEST)
+    else if (AppState == I2C_APP_STATE_EV_RX_REQUEST)
     {
         I2C_SlaveReceiveData(pI2C_Handle, &command_code);
     }
@@ -170,24 +170,24 @@ void I2C_AppEventCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState)
 
 void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState)
 {
-    if (AppState == I2C_APP_STATUS_ER_BERR)
+    if (AppState == I2C_APP_STATE_ER_BERR)
         printf("Error: BERR\n");
-    else if (AppState == I2C_APP_STATUS_ER_ARLO)
+    else if (AppState == I2C_APP_STATE_ER_ARLO)
         printf("Error: ARLO\n");
-    else if (AppState == I2C_APP_STATUS_ER_AF)
+    else if (AppState == I2C_APP_STATE_ER_AF)
         printf("Error: AF\n");
-    else if (AppState == I2C_APP_STATUS_ER_OVR)
+    else if (AppState == I2C_APP_STATE_ER_OVR)
         printf("Error: OVR\n");
-    else if (AppState == I2C_APP_STATUS_ER_PECERR)
+    else if (AppState == I2C_APP_STATE_ER_PECERR)
         printf("Error: PECERR\n");
-    else if (AppState == I2C_APP_STATUS_ER_TIMEOUT)
+    else if (AppState == I2C_APP_STATE_ER_TIMEOUT)
         printf("Error: TIMEOUT\n");
-    else if (AppState == I2C_APP_STATUS_ER_SMBALERT)
+    else if (AppState == I2C_APP_STATE_ER_SMBALERT)
         printf("Error: SMBALERT\n");
     
-    if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_TX)
+    if (pI2C_Handle->TxRxState == I2C_APP_STATE_EV_TX)
         I2C_CloseTx(pI2C_Handle);
-    else if (pI2C_Handle->TxRxState == I2C_APP_STATUS_EV_RX)
+    else if (pI2C_Handle->TxRxState == I2C_APP_STATE_EV_RX)
         I2C_CloseRx(pI2C_Handle);
     
     while(1);
