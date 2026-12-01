@@ -11,15 +11,11 @@
 
 
 static uint8_t SPI_IsValidInstance(const SPI_RegDef_t *pSPIx);
-static uint32_t SPI_GetPendingInterrupts(SPI_RegDef_t *pSPIx);
+static uint32_t SPI_GetPendingInterrupts(const SPI_RegDef_t *pSPIx);
 
-static uint8_t SPI_TXE_InterruptActive(SPI_RegDef_t *pSPIx);
-static uint8_t SPI_RXNE_InterruptActive(SPI_RegDef_t *pSPIx);
-static uint8_t SPI_OVR_InterruptActive(SPI_RegDef_t *pSPIx);
-
-static void SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle);
-static void SPI_RXNE_InterruptHandle(SPI_Handle_t *pSPI_Handle);
-static void SPI_OVR_InterruptHandle(SPI_Handle_t *pSPI_Handle);
+static SPI_FunctionStatus_t SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle);
+static SPI_FunctionStatus_t SPI_RXNE_InterruptHandle(SPI_Handle_t *pSPI_Handle);
+static SPI_FunctionStatus_t SPI_OVR_InterruptHandle(SPI_Handle_t *pSPI_Handle);
 
 static void SPI_CloseTxRx(SPI_Handle_t *pSPI_Handle);
 
@@ -42,11 +38,14 @@ static uint8_t SPI_IsValidInstance(const SPI_RegDef_t *pSPIx)
 
 /* ====================================================== APIs ====================================================== */
 
-void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI)
+/**
+ * @brief Enable or disable peripheral clock for SPI1, SPI2, or SPI3
+ */
+SPI_FunctionStatus_t SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI)
 {
-    // Ignore invalid enable/disable macro values
+    // Validate enable/disable state before touching RCC registers
     if (EN_or_DI != ENABLE && EN_or_DI != DISABLE)
-        return;
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
 
     if (pSPIx == SPI1)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_SPI1, EN_or_DI);
@@ -54,6 +53,10 @@ void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_SPI2, EN_or_DI);
     else if (pSPIx == SPI3)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_SPI3, EN_or_DI);
+    else
+        return SPI_FUNC_STATUS_ERROR;
+
+    return SPI_FUNC_STATUS_OK;
 }
 
 
@@ -163,11 +166,25 @@ SPI_FunctionStatus_t SPI_Init(SPI_Handle_t *pSPI_Handle)
     SPI_PeripheralClockControl(pSPIx, ENABLE);
     pSPIx->CR1 = tempreg_cr1;
 
+    // Initialize runtime state and transfer buffers for interrupt mode
+    pSPI_Handle->CurrentTransfer.pTxBuffer = NULL;
+    pSPI_Handle->CurrentTransfer.pRxBuffer = NULL;
+    pSPI_Handle->CurrentTransfer.TxLength = 0U;
+    pSPI_Handle->CurrentTransfer.RxLength = 0U;
+    pSPI_Handle->CurrentTransfer.TxDone = CLEAR;
+    pSPI_Handle->CurrentTransfer.RxDone = CLEAR;
+    pSPI_Handle->Mode = SPI_TRANSFER_MODE_NONE;
+    pSPI_Handle->State = SPI_PERI_STATE_READY;
+    pSPI_Handle->Error = SPI_PERI_ERROR_NONE;
+
     return SPI_FUNC_STATUS_OK;
 }
 
 
-void SPI_DeInit(SPI_RegDef_t *pSPIx)
+/**
+ * @brief Reset all registers of SPI1, SPI2, or SPI3 via RCC reset register
+ */
+SPI_FunctionStatus_t SPI_DeInit(SPI_RegDef_t *pSPIx)
 {
     if (pSPIx == SPI1)
         RCC_ResetPeripheral(RCC_PERIPHERAL_SPI1);
@@ -175,6 +192,10 @@ void SPI_DeInit(SPI_RegDef_t *pSPIx)
         RCC_ResetPeripheral(RCC_PERIPHERAL_SPI2);
     else if (pSPIx == SPI3)
         RCC_ResetPeripheral(RCC_PERIPHERAL_SPI3);
+    else
+        return SPI_FUNC_STATUS_ERROR;
+
+    return SPI_FUNC_STATUS_OK;
 }
 
 
@@ -188,98 +209,151 @@ uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName)
 }
 
 
-void SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI)
+/**
+ * @brief Enable or disable the SPI peripheral (CR1.SPE bit)
+ */
+SPI_FunctionStatus_t SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI)
 {
     if (SPI_IsValidInstance(pSPIx) == CLEAR)
-        return;
+        return SPI_FUNC_STATUS_ERROR;
 
     if (EN_or_DI == ENABLE)
+    {
         SET_BIT(pSPIx->CR1, SPI_CR1_SPE_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
     else if (EN_or_DI == DISABLE)
+    {
         CLEAR_BIT(pSPIx->CR1, SPI_CR1_SPE_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
+
+    return SPI_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
-void SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL)
+/**
+ * @brief Set or clear the Internal Slave Select (CR1.SSI) bit
+ */
+SPI_FunctionStatus_t SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL)
 {
     if (SPI_IsValidInstance(pSPIx) == CLEAR)
-        return;
+        return SPI_FUNC_STATUS_ERROR;
 
     if (SE_or_CL == SET)
+    {
         SET_BIT(pSPIx->CR1, SPI_CR1_SSI_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
     else if (SE_or_CL == CLEAR)
+    {
         CLEAR_BIT(pSPIx->CR1, SPI_CR1_SSI_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
+
+    return SPI_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
-void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL)
+/**
+ * @brief Set or clear the SS Output Enable (CR2.SSOE) bit
+ */
+SPI_FunctionStatus_t SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL)
 {
     if (SPI_IsValidInstance(pSPIx) == CLEAR)
-        return;
+        return SPI_FUNC_STATUS_ERROR;
 
     if (SE_or_CL == SET)
+    {
         SET_BIT(pSPIx->CR2, SPI_CR2_SSOE_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
     else if (SE_or_CL == CLEAR)
+    {
         CLEAR_BIT(pSPIx->CR2, SPI_CR2_SSOE_Pos);
+        return SPI_FUNC_STATUS_OK;
+    }
+
+    return SPI_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
-static uint8_t SPI_TXE_InterruptActive(SPI_RegDef_t *pSPIx)
+/**
+ * @brief Snapshot SR and CR2 once and build a bitmask of active enabled SPI interrupts
+ */
+static uint32_t SPI_GetPendingInterrupts(const SPI_RegDef_t *pSPIx)
 {
-    return READ_BIT(pSPIx->SR, SPI_SR_TXE_Pos) & READ_BIT(pSPIx->CR2, SPI_CR2_TXEIE_Pos);
-}
+    if (SPI_IsValidInstance(pSPIx) == CLEAR)
+        return SPI_IRQ_EVENT_NONE;
 
+    uint32_t events = SPI_IRQ_EVENT_NONE;
+    uint32_t sr  = pSPIx->SR;
+    uint32_t cr2 = pSPIx->CR2;
 
-static uint8_t SPI_RXNE_InterruptActive(SPI_RegDef_t *pSPIx)
-{
-    return READ_BIT(pSPIx->SR, SPI_SR_RXNE_Pos) & READ_BIT(pSPIx->CR2, SPI_CR2_RXNEIE_Pos);
-}
-
-
-static uint8_t SPI_OVR_InterruptActive(SPI_RegDef_t *pSPIx)
-{
-    return READ_BIT(pSPIx->SR, SPI_SR_OVR_Pos) & READ_BIT(pSPIx->CR2, SPI_CR2_ERRIE_Pos);
-}
-
-
-static uint32_t SPI_GetPendingInterrupts(SPI_RegDef_t *pSPIx)
-{
-    uint32_t events = 0;
-
-    if (SPI_TXE_InterruptActive(pSPIx))
+    if (READ_BIT(sr, SPI_SR_TXE_Pos) && READ_BIT(cr2, SPI_CR2_TXEIE_Pos))
         events |= SPI_IRQ_EVENT_TXE;
     
-    if (SPI_RXNE_InterruptActive(pSPIx))
+    if (READ_BIT(sr, SPI_SR_RXNE_Pos) && READ_BIT(cr2, SPI_CR2_RXNEIE_Pos))
         events |= SPI_IRQ_EVENT_RXNE;
     
-    if (SPI_OVR_InterruptActive(pSPIx))
+    if (READ_BIT(sr, SPI_SR_OVR_Pos) && READ_BIT(cr2, SPI_CR2_ERRIE_Pos))
         events |= SPI_IRQ_EVENT_ERROR_OVR;
     
     return events;
 }
 
 
-void SPI_IRQHandling(SPI_Handle_t *pSPI_Handle)
+/**
+ * @brief Top-level SPI interrupt dispatcher for OVR, RXNE, and TXE events
+ */
+SPI_FunctionStatus_t SPI_IRQHandling(SPI_Handle_t *pSPI_Handle)
 {
     if (pSPI_Handle == NULL || SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
-        return;
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
 
     uint32_t events = SPI_GetPendingInterrupts(pSPI_Handle->pSPIx);
+    SPI_FunctionStatus_t status = SPI_FUNC_STATUS_NOT_HANDLE;
 
     if (events & SPI_IRQ_EVENT_ERROR_OVR)
-        SPI_OVR_InterruptHandle(pSPI_Handle);
+    {
+        SPI_FunctionStatus_t ovr_status = SPI_OVR_InterruptHandle(pSPI_Handle);
+        if (ovr_status == SPI_FUNC_STATUS_INVALID_PARAMETER)
+            return SPI_FUNC_STATUS_INVALID_PARAMETER;
+        if (ovr_status == SPI_FUNC_STATUS_HANDLE)
+            status = SPI_FUNC_STATUS_HANDLE;
+    }
     
     if (events & SPI_IRQ_EVENT_RXNE)
-        SPI_RXNE_InterruptHandle(pSPI_Handle);
+    {
+        SPI_FunctionStatus_t rxne_status = SPI_RXNE_InterruptHandle(pSPI_Handle);
+        if (rxne_status == SPI_FUNC_STATUS_INVALID_PARAMETER)
+            return SPI_FUNC_STATUS_INVALID_PARAMETER;
+        if (rxne_status == SPI_FUNC_STATUS_HANDLE)
+            status = SPI_FUNC_STATUS_HANDLE;
+    }
     
     if (events & SPI_IRQ_EVENT_TXE)
-        SPI_TXE_InterruptHandle(pSPI_Handle);
+    {
+        SPI_FunctionStatus_t txe_status = SPI_TXE_InterruptHandle(pSPI_Handle);
+        if (txe_status == SPI_FUNC_STATUS_INVALID_PARAMETER)
+            return SPI_FUNC_STATUS_INVALID_PARAMETER;
+        if (txe_status == SPI_FUNC_STATUS_HANDLE)
+            status = SPI_FUNC_STATUS_HANDLE;
+    }
+
+    return status;
 }
 
 
-static void SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
+/**
+ * @brief Internal handler for SPI TXE (Transmit Buffer Empty) interrupt
+ */
+static SPI_FunctionStatus_t SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
 {
-    // Transmit dummy data
+    if (pSPI_Handle == NULL || SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
+
+    // Transmit dummy data when generating clock in Receive-Only mode
     if (pSPI_Handle->Mode == SPI_TRANSFER_MODE_RECEIVE_ONLY)
     {
         if (pSPI_Handle->CurrentTransfer.RxLength > 0U)
@@ -288,14 +362,27 @@ static void SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
                 pSPI_Handle->pSPIx->DR = 0xFFFFU;
             else
                 pSPI_Handle->pSPIx->DR = 0xFFU;
+
+            return SPI_FUNC_STATUS_HANDLE;
         }
-        return;
+        return SPI_FUNC_STATUS_NOT_HANDLE;
     }
 
-    // Transmit true data
+    // Transmit application data
     if (pSPI_Handle->CurrentTransfer.TxLength > 0U)
     {
-        if (READ_BIT(pSPI_Handle->pSPIx->CR1, SPI_CR1_DFF_Pos) == SET)
+        uint8_t is_16bit = (uint8_t)READ_BIT(pSPI_Handle->pSPIx->CR1, SPI_CR1_DFF_Pos);
+
+        // Defensively guard against corrupted TX buffer or odd remaining length in 16-bit DFF mode
+        if (pSPI_Handle->CurrentTransfer.pTxBuffer == NULL ||
+            (is_16bit == SET && pSPI_Handle->CurrentTransfer.TxLength < 2U))
+        {
+            SPI_CloseTxRx(pSPI_Handle);
+            pSPI_Handle->State = SPI_PERI_STATE_ERROR;
+            return SPI_FUNC_STATUS_INVALID_PARAMETER;
+        }
+
+        if (is_16bit == SET)
         {
             // 16-bit data frame (byte-by-byte assembly avoids unaligned pointer faults)
             uint16_t tx_frame = (uint16_t)pSPI_Handle->CurrentTransfer.pTxBuffer[0] |
@@ -311,32 +398,53 @@ static void SPI_TXE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
             pSPI_Handle->CurrentTransfer.TxLength -= 1U;
             pSPI_Handle->CurrentTransfer.pTxBuffer += 1U;
         }
-    }
-    
-    if (pSPI_Handle->CurrentTransfer.TxLength == 0U)
-    {
-        CLEAR_BIT(pSPI_Handle->pSPIx->CR2, SPI_CR2_TXEIE_Pos);
-        pSPI_Handle->CurrentTransfer.TxDone = SET;
 
-        if (pSPI_Handle->Mode == SPI_TRANSFER_MODE_TRANSMIT_ONLY)
-            pSPI_Handle->State = SPI_PERI_STATE_WAIT_CLOSE;
+        if (pSPI_Handle->CurrentTransfer.TxLength == 0U)
+        {
+            CLEAR_BIT(pSPI_Handle->pSPIx->CR2, SPI_CR2_TXEIE_Pos);
+            pSPI_Handle->CurrentTransfer.TxDone = SET;
+
+            if (pSPI_Handle->Mode == SPI_TRANSFER_MODE_TRANSMIT_ONLY)
+                pSPI_Handle->State = SPI_PERI_STATE_WAIT_CLOSE;
+        }
+
+        return SPI_FUNC_STATUS_HANDLE;
     }
+
+    return SPI_FUNC_STATUS_NOT_HANDLE;
 }
 
 
-static void SPI_RXNE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
+/**
+ * @brief Internal handler for SPI RXNE (Receive Buffer Not Empty) interrupt
+ */
+static SPI_FunctionStatus_t SPI_RXNE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
 {
-    // Receive dummy data
+    if (pSPI_Handle == NULL || SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
+
+    // Discard dummy received data in Transmit-Only mode to prevent OVR
     if (pSPI_Handle->Mode == SPI_TRANSFER_MODE_TRANSMIT_ONLY)
     {
         (void)(pSPI_Handle->pSPIx->DR);
-        return;
+        return SPI_FUNC_STATUS_HANDLE;
     }
 
-    // Receive true data
+    // Receive application data
     if (pSPI_Handle->CurrentTransfer.RxLength > 0U)
     {
-        if (READ_BIT(pSPI_Handle->pSPIx->CR1, SPI_CR1_DFF_Pos) == SET)
+        uint8_t is_16bit = (uint8_t)READ_BIT(pSPI_Handle->pSPIx->CR1, SPI_CR1_DFF_Pos);
+
+        // Defensively guard against corrupted RX buffer or odd remaining length in 16-bit DFF mode
+        if (pSPI_Handle->CurrentTransfer.pRxBuffer == NULL ||
+            (is_16bit == SET && pSPI_Handle->CurrentTransfer.RxLength < 2U))
+        {
+            SPI_CloseTxRx(pSPI_Handle);
+            pSPI_Handle->State = SPI_PERI_STATE_ERROR;
+            return SPI_FUNC_STATUS_INVALID_PARAMETER;
+        }
+
+        if (is_16bit == SET)
         {
             // 16-bit data frame (byte-by-byte store avoids unaligned pointer faults)
             uint16_t rx_frame = (uint16_t)(pSPI_Handle->pSPIx->DR & 0xFFFFU);
@@ -352,18 +460,22 @@ static void SPI_RXNE_InterruptHandle(SPI_Handle_t *pSPI_Handle)
             pSPI_Handle->CurrentTransfer.RxLength -= 1U;
             pSPI_Handle->CurrentTransfer.pRxBuffer += 1U;
         }
-    }
-    
-    if (pSPI_Handle->CurrentTransfer.RxLength == 0U)
-    {
-        uint32_t tempreg_cr2 = pSPI_Handle->pSPIx->CR2;
-        CLEAR_BIT(tempreg_cr2, SPI_CR2_RXNEIE_Pos);
-        CLEAR_BIT(tempreg_cr2, SPI_CR2_TXEIE_Pos);
-        pSPI_Handle->pSPIx->CR2 = tempreg_cr2;
 
-        pSPI_Handle->CurrentTransfer.RxDone = SET;
-        pSPI_Handle->State = SPI_PERI_STATE_WAIT_CLOSE;
+        if (pSPI_Handle->CurrentTransfer.RxLength == 0U)
+        {
+            uint32_t tempreg_cr2 = pSPI_Handle->pSPIx->CR2;
+            CLEAR_BIT(tempreg_cr2, SPI_CR2_RXNEIE_Pos);
+            CLEAR_BIT(tempreg_cr2, SPI_CR2_TXEIE_Pos);
+            pSPI_Handle->pSPIx->CR2 = tempreg_cr2;
+
+            pSPI_Handle->CurrentTransfer.RxDone = SET;
+            pSPI_Handle->State = SPI_PERI_STATE_WAIT_CLOSE;
+        }
+
+        return SPI_FUNC_STATUS_HANDLE;
     }
+
+    return SPI_FUNC_STATUS_NOT_HANDLE;
 }
 
 
@@ -423,8 +535,14 @@ static void SPI_CloseTxRx(SPI_Handle_t *pSPI_Handle)
 }
 
 
-static void SPI_OVR_InterruptHandle(SPI_Handle_t *pSPI_Handle)
+/**
+ * @brief Internal handler for SPI Overrun (OVR) error interrupt
+ */
+static SPI_FunctionStatus_t SPI_OVR_InterruptHandle(SPI_Handle_t *pSPI_Handle)
 {
+    if (pSPI_Handle == NULL || SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
+
     SPI_ClearOVRFlag(pSPI_Handle->pSPIx);
 
     uint32_t tempreg_cr2 = pSPI_Handle->pSPIx->CR2;
@@ -437,6 +555,8 @@ static void SPI_OVR_InterruptHandle(SPI_Handle_t *pSPI_Handle)
     pSPI_Handle->Error = SPI_PERI_ERROR_OVR;
 
     SPI_ApplicationEventCallBack(pSPI_Handle, SPI_APP_EVENT_ERROR_OVR);
+
+    return SPI_FUNC_STATUS_HANDLE;
 }
 
 
@@ -459,8 +579,11 @@ SPI_FunctionStatus_t SPI_TransmitIT(SPI_Handle_t *pSPI_Handle, uint8_t *pTxBuffe
     if (pSPI_Handle == NULL || pTxBuffer == NULL || TxLength == 0U)
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
 
-    if (SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
+    if (SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR ||
+        pSPI_Handle->SPI_Config.SPI_BusConfig == SPI_BUSCONFIG_SIMPLEX_RX)
+    {
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
+    }
     
     if (pSPI_Handle->SPI_Config.SPI_DFF == SPI_DFF_16BITS && (TxLength % 2U != 0U))
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
@@ -530,8 +653,11 @@ SPI_FunctionStatus_t SPI_TransmitReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *p
         pRxBuffer == NULL || RxLength == 0U || TxLength != RxLength)
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
 
-    if (SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR)
+    if (SPI_IsValidInstance(pSPI_Handle->pSPIx) == CLEAR ||
+        pSPI_Handle->SPI_Config.SPI_BusConfig != SPI_BUSCONFIG_FULL_DUPLEX)
+    {
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
+    }
     
     if (pSPI_Handle->SPI_Config.SPI_DFF == SPI_DFF_16BITS && ((TxLength % 2U != 0U) || (RxLength % 2U != 0U)))
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
@@ -562,9 +688,15 @@ SPI_FunctionStatus_t SPI_TransmitReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *p
 
 SPI_FunctionStatus_t SPI_Transmit(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength)
 {
-    // Validate peripheral instance, transmit buffer pointer, and non-zero byte length
+    // Validate peripheral instance, transmit buffer pointer, non-zero byte length, and non-RX-only bus mode
     if (SPI_IsValidInstance(pSPIx) == CLEAR || pTxBuffer == NULL || TxLength == 0U)
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (READ_BIT(pSPIx->CR1, SPI_CR1_BIDIMODE_Pos) == CLEAR &&
+        READ_BIT(pSPIx->CR1, SPI_CR1_RXONLY_Pos) == SET)
+    {
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     if ((READ_BIT(pSPIx->CR1, SPI_CR1_DFF_Pos) == SET) && (TxLength % 2U != 0U))
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
@@ -656,9 +788,15 @@ SPI_FunctionStatus_t SPI_Receive(SPI_RegDef_t *pSPIx, uint8_t *pRxBuffer, uint32
 
 SPI_FunctionStatus_t SPI_TransmitReceive(SPI_RegDef_t *pSPIx, uint8_t *pTxBuffer, uint32_t TxLength, uint8_t *pRxBuffer, uint32_t RxLength)
 {
-    // Validate peripheral instance, buffer pointers, non-zero lengths, and equal TX/RX byte counts
+    // Validate peripheral instance, buffer pointers, non-zero lengths, equal TX/RX byte counts, and 2-line full-duplex mode
     if (SPI_IsValidInstance(pSPIx) == CLEAR || pTxBuffer == NULL || pRxBuffer == NULL ||
         TxLength == 0U || RxLength == 0U || TxLength != RxLength)
+    {
+        return SPI_FUNC_STATUS_INVALID_PARAMETER;
+    }
+
+    if (READ_BIT(pSPIx->CR1, SPI_CR1_BIDIMODE_Pos) == SET ||
+        READ_BIT(pSPIx->CR1, SPI_CR1_RXONLY_Pos) == SET)
     {
         return SPI_FUNC_STATUS_INVALID_PARAMETER;
     }
