@@ -61,7 +61,7 @@ flowchart TD
     APP["Application & Test Suite<br/>(tests/main.c, tests/gpio, exti-and-nvic, spi, i2c)"]
     BOARD["Board Support & Tooling<br/>(boards/stm32f407vg-disc1: board.mk, board.json, openocd.cfg | tools/generate_launch.py)"]
     PLATFORM["Platform & Freestanding Libc<br/>(platform/debug/itm, libc/tiny-string, core/syscalls _write -> ITM)"]
-    DRIVERS["Bare-Metal Peripheral & CPU Drivers<br/>MCU: RCC, GPIO, EXTI, SPI, I2C | CPU: NVIC"]
+    DRIVERS["Bare-Metal Peripheral & CPU Drivers<br/>MCU: RCC, GPIO, EXTI, SPI, I2C, USART | CPU: NVIC"]
     CORE["Core Startup, Linker & Register Map<br/>(startup-stm32f407vg.c, stm32f407vg.ld, stm32f407xx.h)"]
     HW["STM32F407VG Hardware<br/>(ARM Cortex-M4 NVIC/ITM + AHB1/APB1/APB2 Peripherals)"]
 
@@ -77,9 +77,9 @@ flowchart TD
 ### Layer Breakdown
 
 1. **Core & Register Layer (`core/`, `drivers/stm32f407/mcu/inc/stm32f407xx.h`)**:
-   Defines the Flash/SRAM memory layout via a custom linker script, implements the complete vector table and `Reset_Handler` (`.data` copy + `.bss` zero-initialization), and maps hardware registers directly using volatile C structs (`GPIO_RegDef_t`, `RCC_RegDef_t`, `EXTI_RegDef_t`, `SYSCFG_RegDef_t`, `SPI_RegDef_t`, `I2C_RegDef_t`, `NVIC_RegDef_t`).
+   Defines the Flash/SRAM memory layout via a custom linker script, implements the complete vector table and `Reset_Handler` (`.data` copy + `.bss` zero-initialization), and maps hardware registers directly using volatile C structs (`GPIO_RegDef_t`, `RCC_RegDef_t`, `EXTI_RegDef_t`, `SYSCFG_RegDef_t`, `SPI_RegDef_t`, `I2C_RegDef_t`, `USART_RegDef_t`, `NVIC_RegDef_t`).
 2. **CPU & MCU Driver Layer (`drivers/stm32f407/`)**:
-   Provides reusable, Doxygen-documented drivers for Cortex-M4 `NVIC` and STM32F407 `RCC`, `GPIO`, `EXTI`, `SPI`, and `I2C` peripherals, supporting both blocking (polling) and non-blocking (interrupt + callback) workflows.
+   Provides reusable, Doxygen-documented drivers for Cortex-M4 `NVIC` and STM32F407 `RCC`, `GPIO`, `EXTI`, `SPI`, `I2C`, and `USART` peripherals, supporting blocking (polling) and non-blocking (interrupt + callback) workflows with strict upfront parameter validation.
 3. **Platform & C Runtime Layer (`libc/`, `platform/`, `core/src/syscalls.c`)**:
    Supplies freestanding memory utilities (`memset`, `memcpy`) and routes standard `printf()` output over ARM CoreSight **ITM Stimulus Port 0 (SWO)** via `_write()`—enabling real-time debug logs without extra UART wiring.
 4. **Board & Build Automation Layer (`boards/`, `tools/`, `Makefile`)**:
@@ -126,7 +126,8 @@ STM32-Embedded-Framework/
 │           │   ├── gpio-driver.h   # GPIO pin/port control, AF & lock APIs
 │           │   ├── exti-driver.h   # EXTI trigger, SYSCFG mapping & pending flag APIs
 │           │   ├── spi-driver.h    # SPI polling & interrupt-driven driver APIs
-│           │   └── i2c-driver.h    # I2C Master/Slave polling & interrupt driver APIs
+│           │   ├── i2c-driver.h    # I2C Master/Slave polling & interrupt driver APIs
+│           │   └── usart-driver.h  # USART/UART polling & configuration driver APIs
 │           └── src/                # Driver implementations (.c)
 │
 ├── libc/
@@ -169,23 +170,24 @@ Working through or extending this repository covers the following embedded syste
 ### 1. ARM Cortex-M4 Bare-Metal Boot & Memory Model
 * Writing a linker script (`stm32f407vg.ld`) defining `FLASH` (`1M` at `0x08000000`) and `SRAM` (`128K` at `0x20000000`), section placement (`.isr_vector`, `.text`, `.rodata`, `.data`, `.bss`), and stack top (`_estack`).
 * Building a C startup file (`startup-stm32f407vg.c`) with the full STM32F407 vector table, weak-aliased interrupt handlers (`Default_Handler`), and `Reset_Handler` copying `.data` from Flash to SRAM and zeroing `.bss` before calling `main()`.
-* Compiling freestanding C with `-ffreestanding`, `-ffunction-sections`, `-fdata-sections`, `--gc-sections`, and `-Wl,--print-memory-usage`.
+* Compiling freestanding C with `-ffreestanding`, `-ffunction-sections`, `-fdata-sections`, `--gc-sections`, `-MMD -MP` automatic header dependency tracking, configurable optimization (`OPT ?= -O0`), and `-Wl,--print-memory-usage`.
 
 ### 2. Memory-Mapped I/O & Bitwise Register Engineering
-* Designing peripheral register overlays (`__IO` / `volatile` structs matching exact RM0090 offsets) and bit-position macros (`*_Pos`).
-* Handling hardware-specific register semantics such as **write-1-to-clear** (`EXTI->PR`), **read-sequence flag clearing** (`I2C_SR1` + `I2C_SR2` to clear `ADDR`, `SPI_DR` + `SPI_SR` to clear `OVR`), **mandatory reserved bits** (`I2C_OAR1` bit 14 kept at 1), and **register lock sequences** (`GPIOx_LCKR` `1 -> 0 -> 1` + two dummy reads).
+* Designing peripheral register overlays (`__IO` / `volatile` structs matching exact RM0090 offsets), bit-position macros (`*_Pos`), and atomic temporary-register staging (`tempreg_*`) so hardware registers are modified only after all parameters pass validation.
+* Handling hardware-specific register semantics such as **atomic pin set/reset** (`GPIOx_BSRR`), **write-1-to-set/clear** (`NVIC->ISER`/`ICER` with `DSB`/`ISB` barriers, `EXTI->PR`), **RCC clock-enable pipeline read-back** (STM32F4 Errata ES0182), **read-sequence flag clearing** (`I2C_SR1` + `I2C_SR2` to clear `ADDR`, `SPI_DR` + `SPI_SR` to clear `OVR`), **mandatory reserved bits** (`I2C_OAR1` bit 14 kept at 1), and **register lock sequences** (`GPIOx_LCKR` `1 -> 0 -> 1` + two dummy reads).
 
 ### 3. Clock Tree & Bus Architecture (`RCC`)
 * Encoding bus + bit-position into a single `RCC_Peripheral_t` enum across `AHB1`, `AHB2`, `AHB3`, `APB1`, and `APB2`.
 * Computing `SYSCLK` (HSI 16 MHz, HSE `8 MHz`, or PLL `(Source * PLLN / PLLM) / PLLP`), `HCLK` (AHB prescaler), `PCLK1` (APB1 prescaler), and `PCLK2` (APB2 prescaler) dynamically from `RCC_CFGR` and `RCC_PLLCFGR`.
 
 ### 4. Interrupt Controller & External Interrupts (`NVIC` & `EXTI`)
-* Configuring ARM Cortex-M4 `ISER`/`ICER` registers (32 IRQs per register) and 4-bit upper-nibble interrupt priorities in `IPR`.
+* Configuring ARM Cortex-M4 `ISER`/`ICER` registers (32 IRQs per register) using direct write-1 semantics + `DSB`/`ISB` synchronization barriers, and 4-bit upper-nibble interrupt priorities in `IPR`.
 * Routing GPIO pins (`0–15`) through `SYSCFG->EXTICR[0..3]` to EXTI lines, configuring rising/falling/both edge triggers, and clearing pending interrupts safely.
 
-### 5. Serial Protocol Drivers (`SPI` & `I2C`)
-* **SPI**: Full-duplex, half-duplex, and simplex-RX modes; 8-bit/16-bit data frames; `CPOL`/`CPHA`; hardware vs. software slave management (`SSM`/`SSI`/`SSOE`); dummy frame generation during RX; polling transfers and an interrupt-driven state machine (`SPI_TransmitIT`, `SPI_ReceiveIT`, `SPI_TransmitReceiveIT`, `SPI_FinalProcess`) with `OVR` error handling.
-* **I2C**: Standard mode (100 kHz) and Fast mode (200/400 kHz with `2` and `16/9` duty cycles); automatic `CR2.FREQ`, `CCR`, and `TRISE` calculation from `PCLK1`; 7-bit/dual addressing; repeated START (`Sr`); Master polling sequences for **1-byte**, **2-byte (`POS` bit)**, and **N-byte (`BTF`)** reception per RM0090; plus interrupt-driven **Master** and **Slave** state machines (`EV` and `ER` IRQ handlers + `__weak` application callbacks).
+### 5. Serial Protocol Drivers (`SPI`, `I2C` & `USART`)
+* **SPI**: Full-duplex, half-duplex, and simplex-RX modes; 8-bit/16-bit data frames (alignment-safe byte assembly); `CPOL`/`CPHA`; hardware vs. software slave management (`SSM`/`SSI`/`SSOE`); dummy frame generation during RX; polling transfers and an interrupt-driven state machine (`SPI_TransmitIT`, `SPI_ReceiveIT`, `SPI_TransmitReceiveIT`, `SPI_FinalProcess`) with `OVR` error handling.
+* **I2C**: Standard mode (100 kHz) and Fast mode (200/400 kHz with `2` and `16/9` duty cycles); automatic `CR2.FREQ`, `CCR`, and `TRISE` calculation and hardware range verification from `PCLK1`; 7-bit/dual addressing; repeated START (`Sr`); Master polling sequences for **1-byte**, **2-byte (`POS` bit)**, and **N-byte (`BTF`)** reception per RM0090; plus interrupt-driven **Master** and **Slave** state machines (`EV` and `ER` IRQ handlers + `__weak` application callbacks).
+* **USART / UART**: Supports `USART1`, `USART2`, `USART3`, `UART4`, `UART5`, and `USART6` (enforcing hardware constraints on `UART4`/`UART5` for fractional stop bits and `CTS`/`RTS` flow control); pure 32-bit fractional baud-rate calculation (`USART_BRR`) for both `16x` and `8x` (`OVER8`) oversampling derived dynamically from `PCLK1`/`PCLK2` without 64-bit software division; configurable word length (`8-bit`/`9-bit`), parity (`None`/`Even`/`Odd`), stop bits (`0.5`, `1`, `1.5`, `2`), hardware flow control (`CTS`/`RTS`), and alignment-safe blocking `USART_SendData` / `USART_ReceiveData` transfers.
 
 ### 6. SWO / ITM Real-Time Debugging
 * Implementing `ITM_SendChar()` writing to `ITM_STIM0` (`0xE0000000`) when `ITM_TER` (`0xE0000E00`) bit 0 is enabled.
@@ -232,9 +234,10 @@ Working through or extending this repository covers the following embedded syste
 
 ### Option B: Building & Debugging via CLI
 
-* **Build firmware**:
+* **Build firmware** (supports overriding optimization level via `OPT`, e.g. `OPT=-O2`):
   ```bash
   make BOARD=stm32f407vg-disc1
+  make BOARD=stm32f407vg-disc1 OPT=-O2
   ```
   Output binary & map file: `build/stm32f407vg-disc1/firmware.elf`
 * **Clean build artifacts**:
@@ -247,7 +250,7 @@ Working through or extending this repository covers the following embedded syste
   ```
 * **Flash with OpenOCD**:
   ```bash
-  openocd -f boards/stm32f407vg-disc1/openocd.cfg -c "program build/stm32f407vg-disc1/firmware.elf verify reset exit"
+  make flash-code BOARD=stm32f407vg-disc1
   ```
 * **Manual GDB session**:
   * Terminal 1: `make openocd`
@@ -392,7 +395,7 @@ uint8_t EXTI_GetPending(EXTI_LineNumber_t LineNumber);
 * Clock, init, status & control:
 ```c
 void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
-void SPI_Init(SPI_Handle_t *pSPI_Handle);
+SPI_FunctionStatus_t SPI_Init(SPI_Handle_t *pSPI_Handle);
 void SPI_DeInit(SPI_RegDef_t *pSPIx);
 uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName);
 void SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
@@ -449,6 +452,22 @@ void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
 void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
 ```
 
+#### USART (`usart-driver.h`)
+* Clock, init, de-init, status & peripheral control:
+```c
+USART_FunctionStatus_t USART_PeripheralClockControl(USART_RegDef_t *pUSARTx, uint8_t EN_or_DI);
+USART_FunctionStatus_t USART_PeripheralControl(USART_RegDef_t *pUSARTx, uint8_t EN_or_DI);
+USART_FunctionStatus_t USART_Init(USART_Handle_t *pUSART_Handle);
+USART_FunctionStatus_t USART_DeInit(USART_RegDef_t *pUSARTx);
+uint8_t USART_GetFlagStatus(USART_RegDef_t *pUSARTx, uint8_t FlagName);
+```
+* Blocking (polling) APIs & callback:
+```c
+USART_FunctionStatus_t USART_SendData(USART_Handle_t *pUSART_Handle, uint8_t *pTxBuffer, uint32_t DataLength);
+USART_FunctionStatus_t USART_ReceiveData(USART_Handle_t *pUSART_Handle, uint8_t *pRxBuffer, uint32_t DataLength);
+void USART_AppEventCallBack(USART_Handle_t *pUSART_Handle, USART_AppState_t AppState);
+```
+
 ### CPU Drivers (`drivers/stm32f407/cpu/inc/`)
 
 #### NVIC (`nvic-driver.h`)
@@ -467,7 +486,7 @@ The repository includes scaffolding for upcoming modules that are not implemente
 * `core/inc/*` & `core/src/{assert.c,system.c}` — Runtime assertions and system initialization
 * `platform/debug/{fault,log}` — HardFault decoder and structured logging
 * `platform/ringbuffer/` & `platform/utils/` — Lock-free ring buffer and shared utilities
-* 10-bit addressing support in `i2c-driver.c` and `EXTI_MODE_EVENT` in `exti-driver.c`
+* Interrupt-driven USART communication (`USART_SendDataIT`, `USART_ReceiveDataIT`, `USART_IRQHandling`), 10-bit addressing in `i2c-driver.c`, and `EXTI_MODE_EVENT` in `exti-driver.c`
 
 ---
 
