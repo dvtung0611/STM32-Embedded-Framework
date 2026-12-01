@@ -17,63 +17,57 @@ EXTI_FunctionStatus_t EXTI_Init(EXTI_Handle_t *pEXTI_Handle)
     if (pEXTI_Handle == NULL)
         return EXTI_FUNC_STATUS_INVALID_PARAMETER;
     
-    uint8_t LineNumber = pEXTI_Handle->EXTI_Config.EXTI_LineNumber;
-    uint8_t Mode = pEXTI_Handle->EXTI_Config.EXTI_Mode;
-    uint8_t Trigger = pEXTI_Handle->EXTI_Config.EXTI_Trigger;
-    uint8_t PortCode = pEXTI_Handle->EXTI_Config.EXTI_GPIO_PortCode;
+    EXTI_LineNumber_t LineNumber = pEXTI_Handle->EXTI_Config.EXTI_LineNumber;
+    EXTI_Mode_t Mode = pEXTI_Handle->EXTI_Config.EXTI_Mode;
+    EXTI_Trigger_t Trigger = pEXTI_Handle->EXTI_Config.EXTI_Trigger;
+    GPIO_PortCode_t PortCode = pEXTI_Handle->EXTI_Config.EXTI_GPIO_PortCode;
 
-    if (LineNumber > EXTI_MAX_LINE || Trigger > EXTI_TRIGGER_BOTH || Mode > EXTI_MODE_EVENT)
+    // Validate all configuration fields upfront before modifying any EXTI/SYSCFG registers
+    if (LineNumber > EXTI_MAX_LINE || Trigger > EXTI_TRIGGER_BOTH || Mode != EXTI_MODE_INTERRUPT)
         return EXTI_FUNC_STATUS_INVALID_PARAMETER;
 
-    // Configure trigger (clear both first to avoid residual config)
-    EXTI->RTSR &= ~(1U << LineNumber);
-    EXTI->FTSR &= ~(1U << LineNumber);
+    if (LineNumber <= EXTI_LINE_15 && PortCode > GPIO_MAX_PORTCODE)
+        return EXTI_FUNC_STATUS_INVALID_PARAMETER;
+
+    // Configure trigger edge via temporary register copies
+    uint32_t tempreg_rtsr = EXTI->RTSR & ~(1U << (uint32_t)LineNumber);
+    uint32_t tempreg_ftsr = EXTI->FTSR & ~(1U << (uint32_t)LineNumber);
 
     if (Trigger == EXTI_TRIGGER_RISING)
     {
-        EXTI->RTSR |= (1U << LineNumber); // Rising edge trigger
+        tempreg_rtsr |= (1U << (uint32_t)LineNumber); // Rising edge trigger
     }
     else if (Trigger == EXTI_TRIGGER_FALLING)
     {
-        EXTI->FTSR |= (1U << LineNumber); // Falling edge trigger
+        tempreg_ftsr |= (1U << (uint32_t)LineNumber); // Falling edge trigger
     }
     else if (Trigger == EXTI_TRIGGER_BOTH)
     {
-        EXTI->RTSR |= (1U << LineNumber); // Both edges
-        EXTI->FTSR |= (1U << LineNumber);
+        tempreg_rtsr |= (1U << (uint32_t)LineNumber); // Both edges
+        tempreg_ftsr |= (1U << (uint32_t)LineNumber);
     }
 
-    // Configure EXTI mode
-    if (Mode == EXTI_MODE_INTERRUPT)
+    EXTI->RTSR = tempreg_rtsr;
+    EXTI->FTSR = tempreg_ftsr;
+
+    // Map GPIO port to EXTI line (only applicable to lines 0–15; lines 16–22 are internal sources)
+    if (LineNumber <= EXTI_LINE_15)
     {
-        if (LineNumber < 16)
-        {
-            if (PortCode > GPIO_MAX_PORTCODE)
-                return EXTI_FUNC_STATUS_INVALID_PARAMETER;
-            
-            // Map GPIO port to EXTI line (only for lines 0–15)
-            uint8_t EXTICR_ID = LineNumber / 4, BIT_ID = LineNumber % 4;
+        uint8_t exticr_idx = (uint8_t)((uint32_t)LineNumber / 4U);
+        uint8_t shift = (uint8_t)(((uint32_t)LineNumber % 4U) * 4U);
 
-            RCC_PeripheralClockControl(RCC_PERIPHERAL_SYSCFG, ENABLE); // Enable SYSCFG clock
-            
-            // Clear previous mapping and set new port
-            SYSCFG->EXTICR[EXTICR_ID] &= ~(15U << (BIT_ID * 4U));
-            SYSCFG->EXTICR[EXTICR_ID] |= (PortCode << (BIT_ID * 4U));
-        }
-        else if (LineNumber < 23)
-        {
-            // Lines 16–22: Internal sources (no GPIO mapping required)
-        }
+        RCC_PeripheralClockControl(RCC_PERIPHERAL_SYSCFG, ENABLE); // Enable SYSCFG clock
 
-        // Enable interrupt delivery
-        EXTI->PR = (1U << LineNumber);
-        EXTI->IMR &= ~(1U << LineNumber);
-        EXTI->IMR |= (1U << LineNumber);
+        uint32_t tempreg_exticr = SYSCFG->EXTICR[exticr_idx];
+        tempreg_exticr &= ~(15U << shift);
+        tempreg_exticr |= ((uint32_t)PortCode << shift);
+        SYSCFG->EXTICR[exticr_idx] = tempreg_exticr;
     }
-    else if (Mode == EXTI_MODE_EVENT)
-    {
-        // Event mode not implemented yet
-    }
+
+    // Clear stale pending flag (write-1-to-clear), mask event mode, and unmask interrupt delivery
+    EXTI->PR = (1U << (uint32_t)LineNumber);
+    CLEAR_BIT(EXTI->EMR, (uint32_t)LineNumber);
+    SET_BIT(EXTI->IMR, (uint32_t)LineNumber);
 
     return EXTI_FUNC_STATUS_OK;
 }
@@ -84,18 +78,19 @@ EXTI_FunctionStatus_t EXTI_DeInit(EXTI_LineNumber_t LineNumber)
     if (LineNumber > EXTI_MAX_LINE)
         return EXTI_FUNC_STATUS_INVALID_PARAMETER;
     
-    EXTI->IMR &= ~(1U << LineNumber);
-    EXTI->EMR &= ~(1U << LineNumber);
-    EXTI->RTSR &= ~(1U << LineNumber);
-    EXTI->FTSR &= ~(1U << LineNumber);
-    EXTI->PR = (1U << LineNumber);
+    CLEAR_BIT(EXTI->IMR, (uint32_t)LineNumber);
+    CLEAR_BIT(EXTI->EMR, (uint32_t)LineNumber);
+    CLEAR_BIT(EXTI->RTSR, (uint32_t)LineNumber);
+    CLEAR_BIT(EXTI->FTSR, (uint32_t)LineNumber);
+    EXTI->PR = (1U << (uint32_t)LineNumber); // Write-1-to-clear
 
-    if (LineNumber <= 15)
+    if (LineNumber <= EXTI_LINE_15)
     {
-        uint8_t temp1 = LineNumber / 4;
-        uint8_t temp2 = LineNumber % 4;
+        uint8_t exticr_idx = (uint8_t)((uint32_t)LineNumber / 4U);
+        uint8_t shift = (uint8_t)(((uint32_t)LineNumber % 4U) * 4U);
 
-        SYSCFG->EXTICR[temp1] &= ~(15U << (temp2 * 4));
+        RCC_PeripheralClockControl(RCC_PERIPHERAL_SYSCFG, ENABLE);
+        SYSCFG->EXTICR[exticr_idx] &= ~(15U << shift);
     }
     
     return EXTI_FUNC_STATUS_OK;
@@ -107,12 +102,16 @@ EXTI_FunctionStatus_t EXTI_ClearPending(EXTI_LineNumber_t LineNumber)
     if (LineNumber > EXTI_MAX_LINE)
         return EXTI_FUNC_STATUS_INVALID_PARAMETER;
 
-    EXTI->PR = (1U << LineNumber);
+    EXTI->PR = (1U << (uint32_t)LineNumber); // Write-1-to-clear
     return EXTI_FUNC_STATUS_OK;
 }
 
 
 uint8_t EXTI_GetPending(EXTI_LineNumber_t LineNumber)
 {
-    return (EXTI->PR >> LineNumber) & 1U;
+    // Guard against out-of-range EXTI line numbers before bit-shifting
+    if (LineNumber > EXTI_MAX_LINE)
+        return CLEAR;
+
+    return (uint8_t)READ_BIT(EXTI->PR, (uint32_t)LineNumber);
 }
