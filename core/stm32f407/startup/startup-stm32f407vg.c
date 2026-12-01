@@ -1,5 +1,5 @@
 /**
- * File name: startup-stm32f407vgtx.c
+ * File name: startup-stm32f407vg.c
  *
  * Created on: 01/05/2026
  * Author: Van Tung Dinh
@@ -45,6 +45,7 @@ void WWDG_IRQHandler 				    (void) __attribute__ ((weak, alias("Default_Handler
 void PVD_IRQHandler 				    (void) __attribute__ ((weak, alias("Default_Handler")));
 void TAMP_STAMP_IRQHandler 			    (void) __attribute__ ((weak, alias("Default_Handler")));
 void RTC_WKUP_IRQHandler 			    (void) __attribute__ ((weak, alias("Default_Handler")));
+void FLASH_IRQHandler    			    (void) __attribute__ ((weak, alias("Default_Handler")));
 void RCC_IRQHandler 				    (void) __attribute__ ((weak, alias("Default_Handler")));
 void EXTI0_IRQHandler 				    (void) __attribute__ ((weak, alias("Default_Handler")));
 void EXTI1_IRQHandler 				    (void) __attribute__ ((weak, alias("Default_Handler")));
@@ -158,9 +159,7 @@ const ISR_Handler_t vector_table[] __attribute__((section(".isr_vector"))) = {
     PVD_IRQHandler,                         /* PVD through EXTI line detection interrupt */
     TAMP_STAMP_IRQHandler,                  /* Tamper and time stamp interrupt */
     RTC_WKUP_IRQHandler,                    /* RTC wakeup interrupt */
-
-    0,                                      /* Reserved */
-
+    FLASH_IRQHandler,                       /* Flash global interrupt */
     RCC_IRQHandler,                         /* RCC global interrupt */
     EXTI0_IRQHandler,                       /* EXTI line0 interrupt */
     EXTI1_IRQHandler,                       /* EXTI line1 interrupt */
@@ -271,36 +270,39 @@ const ISR_Handler_t vector_table[] __attribute__((section(".isr_vector"))) = {
 };
 
 
+/**
+ * @brief Default trap handler for unhandled interrupts and exceptions
+ */
 void Default_Handler(void)
 {
-    while(1);
+    while (1);
 }
 
 
+/**
+ * @brief MCU reset entry point: initializes .data and .bss in SRAM, then enters main()
+ */
 void Reset_Handler(void)
 {
-    // Copy .data section from FLASH to SRAM
+    // Copy .data section from FLASH (_sidata) to SRAM (_sdata.._edata) using bounded pointer comparison
     uint8_t *pDes = (uint8_t *)(&_sdata);
-    uint8_t *pSrc = (uint8_t *)(&_sidata);
-    uint32_t size = (uint32_t)(&_edata) - (uint32_t)(&_sdata);
-    while (size--)
+    const uint8_t *pSrc = (const uint8_t *)(&_sidata);
+    const uint8_t *pDataEnd = (const uint8_t *)(&_edata);
+    while (pDes < pDataEnd)
     {
-        *pDes = *pSrc;
-        pDes++;
-        pSrc++;
+        *pDes++ = *pSrc++;
     }
 
-    // Initialize .bss section in SRAM
-    uint8_t *pbss = (uint8_t *)(&_sbss);
-    size = (uint32_t)(&_ebss) - (uint32_t)(&_sbss);
-    while (size--)
+    // Zero-initialize .bss section in SRAM (_sbss.._ebss)
+    uint8_t *pBss = (uint8_t *)(&_sbss);
+    const uint8_t *pBssEnd = (const uint8_t *)(&_ebss);
+    while (pBss < pBssEnd)
     {
-        *pbss = 0;
-        pbss++;
+        *pBss++ = 0U;
     }
 
-    // Call main function
-    main();
+    // Call application entry point
+    (void)main();
 
     while (1);
 }
