@@ -334,6 +334,10 @@ void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
  * 
  * @param pSPI_Handle Pointer to SPI Handle struct
  * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK                : Initialization completed successfully
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : One or more configuration parameters are invalid
+ * 
  * @details This function configures the SPI peripherals by:
  *          - Select device mode (Master / Slave)
  *          - Select communication mode (Full duplex / Rx-only / Tx-only / Half duplex),
@@ -353,7 +357,7 @@ void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
  * Refer to:
  * - RM0090 Reference Manual,   Section 28.5 SPI and I2S registers
  */
-void SPI_Init(SPI_Handle_t *pSPI_Handle);
+SPI_FunctionStatus_t SPI_Init(SPI_Handle_t *pSPI_Handle);
 
 
 /**
