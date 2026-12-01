@@ -469,10 +469,10 @@ typedef enum
  */
 typedef enum
 {
-    RCC_FUNC_STATUS_OK = 0U,
-    RCC_FUNC_STATUS_BUSY,
-    RCC_FUNC_STATUS_ERROR,
-    RCC_FUNC_STATUS_INVALID_PARAMETER
+    RCC_FUNC_STATUS_OK = 0U,                /*!< Operation completed successfully */
+    RCC_FUNC_STATUS_BUSY,                   /*!< Target clock source is currently active as SYSCLK or PLL input */
+    RCC_FUNC_STATUS_ERROR,                  /*!< Target oscillator not ready or unrecognized bus encoding */
+    RCC_FUNC_STATUS_INVALID_PARAMETER       /*!< Out-of-range bit position, clock source, or enable/disable flag */
 } RCC_FunctionStatus_t;
 
 
@@ -509,8 +509,9 @@ typedef enum
  *        - DISABLE : Disable peripheral clock.
  * 
  * @return RCC_FunctionStatus_t
- *      - RCC_FUNC_STATUS_OK    : Clock operation completed successfully.
- *      - RCC_FUNC_STATUS_ERROR : Invalid peripheral encoding or control action.
+ *      - RCC_FUNC_STATUS_OK                : Clock operation completed successfully.
+ *      - RCC_FUNC_STATUS_ERROR             : Unrecognized bus encoding in peripheral.
+ *      - RCC_FUNC_STATUS_INVALID_PARAMETER : Bit position > 31 or invalid EN_or_DI value.
  * 
  * @details This function enables or disables the clock signal for the
  *          specified peripheral by setting or clearing the corresponding
@@ -534,8 +535,9 @@ RCC_FunctionStatus_t RCC_PeripheralClockControl(RCC_Peripheral_t peripheral, uin
  * @param peripheral Peripheral to reset | @RCC_PERIPHERAL
  * 
  * @return RCC_FunctionStatus_t
- *      - RCC_FUNC_STATUS_OK    : Peripheral reset successfully.
- *      - RCC_FUNC_STATUS_ERROR : Invalid peripheral encoding.
+ *      - RCC_FUNC_STATUS_OK                : Peripheral reset successfully.
+ *      - RCC_FUNC_STATUS_ERROR             : Unrecognized bus encoding in peripheral.
+ *      - RCC_FUNC_STATUS_INVALID_PARAMETER : Bit position > 31.
  * 
  * @details This function performs a hardware reset of the specified peripheral
  *          by generating a reset pulse on the corresponding RCC reset register.
@@ -768,11 +770,12 @@ uint8_t RCC_IsPLLReady(void);
  *        - RCC_SYSTEM_CLOCK_SOURCE_PLL
  *
  * @return RCC_FunctionStatus_t
- *      - RCC_FUNC_STATUS_OK    : Clock source selected successfully.
- *      - RCC_FUNC_STATUS_ERROR : Invalid clock source.
+ *      - RCC_FUNC_STATUS_OK                : Clock source selected successfully.
+ *      - RCC_FUNC_STATUS_ERROR             : Selected clock source is not ready (RDY = 0).
+ *      - RCC_FUNC_STATUS_INVALID_PARAMETER : Invalid clock source enum value.
  *
- * @details This function updates the SW field in the RCC_CFGR register
- *          to select the clock source used as SYSCLK.
+ * @details This function verifies that the target oscillator/PLL is ready and
+ *          updates the SW field in the RCC_CFGR register to drive SYSCLK.
  *
  * @note The selected clock source must be enabled and ready before
  *       calling this function.
@@ -796,8 +799,9 @@ RCC_FunctionStatus_t RCC_SetSystemClock(RCC_SystemClockSource_t source);
  *        - DISABLE : Disable clock source.
  * 
  * @return RCC_FunctionStatus_t
- *      - RCC_FUNC_STATUS_OK    : Clock source operation completed successfully.
- *      - RCC_FUNC_STATUS_ERROR : Invalid clock source or control action.
+ *      - RCC_FUNC_STATUS_OK                : Clock source operation completed successfully.
+ *      - RCC_FUNC_STATUS_BUSY              : Cannot disable active SYSCLK or active PLL input source.
+ *      - RCC_FUNC_STATUS_INVALID_PARAMETER : Invalid clock source or EN_or_DI value.
  * 
  * @details This function enables or disables the selected clock source
  *          by setting or clearing the corresponding ON bit in the RCC_CR
