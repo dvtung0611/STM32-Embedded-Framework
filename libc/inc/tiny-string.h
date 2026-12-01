@@ -19,10 +19,10 @@
  * @param value Value to be written into memory (byte value)
  * @param num   Number of bytes to fill
  *
- * @return Pointer to the filled memory block
+ * @return Pointer to the filled memory block (returns NULL safely if ptr is NULL)
  *
- * @note This function writes the specified value byte-by-byte
- *       into the memory region starting at ptr.
+ * @note Writes the specified value byte-by-byte into the memory region starting at ptr.
+ *       Returns immediately without dereferencing when ptr is NULL or num is 0.
  */
 void *memset(void *ptr, int value, size_t num);
 
@@ -34,10 +34,10 @@ void *memset(void *ptr, int value, size_t num);
  * @param src  Pointer to the source memory address
  * @param num  Number of bytes to copy
  *
- * @return Pointer to the destination memory block
+ * @return Pointer to the destination memory block (returns dest safely if dest/src is NULL or num is 0)
  *
- * @note This function copies data byte-by-byte from the source
- *       memory region to the destination memory region.
+ * @note Copies data byte-by-byte from src to dest.
+ *       Returns immediately without dereferencing when dest == NULL, src == NULL, dest == src, or num == 0.
  *
  * @warning Source and destination memory regions must not overlap.
  *          Use memmove() for overlapping memory regions.
