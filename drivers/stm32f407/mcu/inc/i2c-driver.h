@@ -279,10 +279,12 @@ typedef enum
  */
 typedef enum
 {
-    I2C_FUNC_STATUS_OK = 0U,
-    I2C_FUNC_STATUS_BUSY,
-    I2C_FUNC_STATUS_ERROR,
-    I2C_FUNC_STATUS_INVALID_PARAMETER
+    I2C_FUNC_STATUS_OK = 0U,                /*!< Operation completed successfully */
+    I2C_FUNC_STATUS_BUSY,                   /*!< I2C handle or bus is currently busy */
+    I2C_FUNC_STATUS_ERROR,                  /*!< Invalid I2C peripheral pointer or NACK/bus error */
+    I2C_FUNC_STATUS_INVALID_PARAMETER,      /*!< NULL pointer or out-of-range/unsupported parameter */
+    I2C_FUNC_STATUS_HANDLE,                 /*!< I2C interrupt event/error was matched and handled */
+    I2C_FUNC_STATUS_NOT_HANDLE              /*!< No active I2C interrupt event/error was handled */
 } I2C_FunctionStatus_t;
 
 
@@ -400,8 +402,9 @@ typedef struct
  * @param EN_or_DI ENABLE or DISABLE macro
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK    : Enable/Disable operation succeeded
- *         - I2C_FUNC_STATUS_ERROR : Enable/Disable operation failed
+ *         - I2C_FUNC_STATUS_OK                : Enable/Disable operation succeeded
+ *         - I2C_FUNC_STATUS_ERROR             : Invalid I2C peripheral pointer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @note Must enable clock before using I2C registers
  * 
@@ -450,7 +453,8 @@ I2C_FunctionStatus_t I2C_PeripheralClockControl(I2C_RegDef_t *pI2Cx, uint8_t EN_
  *          Fast Mode (Duty = 16/9):
  *              CCR = FPCLK1 / (25 × FSCL)
  * 
- * @note This function configures the peripheral registers only.
+ * @note This function configures the peripheral registers and resets runtime
+ *       interrupt transfer states to I2C_APP_STATE_READY.
  *       It does not enable the I2C peripheral (PE bit).
  * 
  * Refer to:
@@ -486,8 +490,9 @@ I2C_FunctionStatus_t I2C_DeInit(I2C_RegDef_t *pI2Cx);
  * @param EN_or_DI ENABLE or DISABLE macro
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK    : Enable/Disable operation succeeded
- *         - I2C_FUNC_STATUS_ERROR : Enable/Disable operation failed
+ *         - I2C_FUNC_STATUS_OK                : Enable/Disable operation succeeded
+ *         - I2C_FUNC_STATUS_ERROR             : Invalid I2C peripheral pointer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @details Set the PE bit in the I2C_CR1 register:
  *          0: Peripheral disable
@@ -528,8 +533,9 @@ uint8_t I2C_GetFlagStatus(I2C_RegDef_t *pI2Cx, uint32_t FlagName);
  * @param EN_or_DI ENABLE or DISABLE macro
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK    : Enable/Disable operation succeeded
- *         - I2C_FUNC_STATUS_ERROR : Enable/Disable operation failed
+ *         - I2C_FUNC_STATUS_OK                : Enable/Disable operation succeeded
+ *         - I2C_FUNC_STATUS_ERROR             : Invalid I2C peripheral pointer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @note   This function configures the ACK bit (CR1.ACK).
  *         When ACK is enabled, the I2C peripheral automatically
@@ -551,8 +557,9 @@ I2C_FunctionStatus_t I2C_ACKConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
  *         - DISABLE : Disable POS
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK
- *         - I2C_FUNC_STATUS_ERROR
+ *         - I2C_FUNC_STATUS_OK                : POS bit updated successfully
+ *         - I2C_FUNC_STATUS_ERROR             : Invalid I2C peripheral pointer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  *
  * @note
  * The POS bit is used only for 2-byte reception in Master Receiver mode.
@@ -588,9 +595,10 @@ uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx);
  *         - I2C_SR_DISABLE : Generate STOP after transmission
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK
- *         - I2C_FUNC_STATUS_ERROR
- *         - I2C_FUNC_STATUS_INVALID_PARAMETER
+ *         - I2C_FUNC_STATUS_OK                : Transmission completed successfully
+ *         - I2C_FUNC_STATUS_BUSY              : Ongoing interrupt transfer in progress
+ *         - I2C_FUNC_STATUS_ERROR             : Slave NACK (AF) detected during address phase
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid handle, buffer, length, address, or Sr option
  * 
  * @note
  * This function transmits data in polling mode and follows the
@@ -610,9 +618,10 @@ I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxB
  *         - I2C_SR_DISABLE : Generate STOP after reception
  * 
  * @return I2C_FunctionStatus_t
- *         - I2C_FUNC_STATUS_OK
- *         - I2C_FUNC_STATUS_ERROR
- *         - I2C_FUNC_STATUS_INVALID_PARAMETER
+ *         - I2C_FUNC_STATUS_OK                : Reception completed successfully
+ *         - I2C_FUNC_STATUS_BUSY              : Ongoing interrupt transfer in progress
+ *         - I2C_FUNC_STATUS_ERROR             : Slave NACK (AF) detected during address phase
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid handle, buffer, length, address, or Sr option
  * 
  * @note
  * This function supports three reception procedures:
@@ -690,6 +699,11 @@ I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t 
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
  *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_HANDLE            : One or more active I2C event interrupts were handled
+ *         - I2C_FUNC_STATUS_NOT_HANDLE        : No enabled event interrupt flag was pending
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL handle, invalid peripheral, or corrupted transfer state
+ *
  * @details Evaluates enabled event interrupt flags in I2C_SR1 (SB, ADDR, ADD10,
  *          BTF, RXNE, TXE, STOPF) and dispatches the corresponding internal handler
  *          for both Master and Slave modes.
@@ -703,7 +717,7 @@ I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t 
  *                              Section 27.6.6 I2C Status register 1 (I2C_SR1)
  *                              Section 27.6.7 I2C Status register 2 (I2C_SR2)
  */
-void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
+I2C_FunctionStatus_t I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
 /**
@@ -711,9 +725,14 @@ void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
  *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_HANDLE            : One or more active I2C error interrupts were handled
+ *         - I2C_FUNC_STATUS_NOT_HANDLE        : No enabled error interrupt flag was pending
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL handle or invalid I2C peripheral pointer
+ *
  * @details Evaluates enabled error interrupt flags in I2C_SR1 (BERR, ARLO, AF,
- *          OVR, PECERR, TIMEOUT, SMBALERT), clears the active error flag, and
- *          notifies the application via I2C_AppErrorCallBack() (or
+ *          OVR, PECERR, TIMEOUT, SMBALERT), clears the active error flag atomically,
+ *          and notifies the application via I2C_AppErrorCallBack() (or
  *          I2C_AppEventCallBack() with I2C_APP_STATE_EV_AF_DETECTION when AF
  *          occurs in Slave mode).
  *
@@ -725,7 +744,7 @@ void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle);
  *                              Section 27.6.2 I2C Control register 2 (I2C_CR2)
  *                              Section 27.6.6 I2C Status register 1 (I2C_SR1)
  */
-void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
+I2C_FunctionStatus_t I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle);
 
 
 /**
@@ -764,6 +783,10 @@ void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
  *
  * @param pI2Cx Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
  *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK    : START bit set successfully
+ *         - I2C_FUNC_STATUS_ERROR : Invalid I2C peripheral pointer
+ *
  * @details Sets the START bit (CR1.START) to initiate a START or repeated START
  *          condition on the I2C bus.
  *
@@ -773,13 +796,17 @@ void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppState);
  * Refer to:
  * - RM0090 Reference Manual,   Section 27.6.1 I2C Control register 1 (I2C_CR1)
  */
-void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
+I2C_FunctionStatus_t I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
 
 
 /**
  * @brief Generate a STOP condition on the I2C bus
  *
  * @param pI2Cx Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK    : STOP bit set successfully
+ *         - I2C_FUNC_STATUS_ERROR : Invalid I2C peripheral pointer
  *
  * @details Sets the STOP bit (CR1.STOP) to release the bus after the current
  *          byte transfer or after the current START condition in Master mode.
@@ -789,13 +816,17 @@ void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx);
  * Refer to:
  * - RM0090 Reference Manual,   Section 27.6.1 I2C Control register 1 (I2C_CR1)
  */
-void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
+I2C_FunctionStatus_t I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
 
 
 /**
  * @brief Close an ongoing interrupt-driven I2C transmission
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : TX transfer closed and interrupts disabled
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL handle or invalid I2C peripheral pointer
  *
  * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
  *          ITEVTEN, ITERREN) in I2C_CR2 and resets Tx buffer pointer, TxLen,
@@ -804,13 +835,17 @@ void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx);
  * @note Typically called internally at the end of Master TX IT, or by the
  *       application to abort an active TX transfer.
  */
-void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
+I2C_FunctionStatus_t I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
 
 
 /**
  * @brief Close an ongoing interrupt-driven I2C reception
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : RX transfer closed and interrupts disabled
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL handle or invalid I2C peripheral pointer
  *
  * @details Disables the I2C buffer, event, and error interrupts (ITBUFEN,
  *          ITEVTEN, ITERREN) in I2C_CR2, resets Rx buffer pointer, RxLen,
@@ -820,7 +855,7 @@ void I2C_CloseTx(I2C_Handle_t *pI2C_Handle);
  * @note Typically called internally at the end of Master RX IT, or by the
  *       application to abort an active RX transfer.
  */
-void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
+I2C_FunctionStatus_t I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
 
 
 /**
@@ -828,6 +863,10 @@ void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
  * @param pTxBuffer   Pointer to the byte to transmit.
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : Data byte written to I2C_DR
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL pointer or invalid I2C peripheral pointer
  *
  * @details Writes the data byte pointed to by pTxBuffer into the I2C Data
  *          Register (I2C_DR).
@@ -839,7 +878,7 @@ void I2C_CloseRx(I2C_Handle_t *pI2C_Handle);
  * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode
  *                              Section 27.6.5 I2C Data register (I2C_DR)
  */
-void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
+I2C_FunctionStatus_t I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
 
 
 /**
@@ -847,6 +886,10 @@ void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
  *
  * @param pI2C_Handle Pointer to the I2C handle structure.
  * @param pRxBuffer   Pointer to the variable where the received byte is stored.
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : Data byte read from I2C_DR into *pRxBuffer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : NULL pointer or invalid I2C peripheral pointer
  *
  * @details Reads one byte from the I2C Data Register (I2C_DR) into *pRxBuffer.
  *
@@ -857,7 +900,7 @@ void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer);
  * - RM0090 Reference Manual,   Section 27.3.2 I2C Slave mode
  *                              Section 27.6.5 I2C Data register (I2C_DR)
  */
-void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
+I2C_FunctionStatus_t I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
 
 
 /**
@@ -865,6 +908,11 @@ void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
  *
  * @param pI2Cx    Pointer to the I2C peripheral (I2C1, I2C2, I2C3).
  * @param EN_or_DI ENABLE or DISABLE macro.
+ *
+ * @return I2C_FunctionStatus_t
+ *         - I2C_FUNC_STATUS_OK                : Slave interrupts enabled/disabled
+ *         - I2C_FUNC_STATUS_ERROR             : Invalid I2C peripheral pointer
+ *         - I2C_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  *
  * @details Sets or clears the ITERREN, ITEVTEN, and ITBUFEN bits in I2C_CR2
  *          so the peripheral can respond to Slave address match, data, STOP,
@@ -876,7 +924,7 @@ void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer);
  * Refer to:
  * - RM0090 Reference Manual,   Section 27.6.2 I2C Control register 2 (I2C_CR2)
  */
-void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
+I2C_FunctionStatus_t I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI);
 
 
 #endif /* INC_I2C_DRIVER_H_ */
