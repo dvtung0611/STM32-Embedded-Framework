@@ -118,19 +118,19 @@ typedef struct
  * @brief Initialize EXTI line configuration.
  *        Configures trigger condition (rising/falling/both),
  *        selects GPIO port source for EXTI lines 0–15 via SYSCFG,
- *        and enables interrupt delivery through IMR.
+ *        and enables interrupt (IMR) or event (EMR) delivery.
  * 
  * @param pEXTI_Handle Pointer to EXTI handle structure
  * 
  * @return EXTI_FunctionStatus_t
  *         - EXTI_FUNC_STATUS_OK                : Initialized successfully
- *         - EXTI_FUNC_STATUS_INVALID_PARAMETER : Invalid input parameters
+ *         - EXTI_FUNC_STATUS_INVALID_PARAMETER : NULL handle, invalid line/mode/trigger, or invalid GPIO port code
  * 
  * @note Valid EXTI lines: 0–22.
  *       EXTI lines 0–15 require GPIO port mapping (SYSCFG->EXTICR);
  *       SYSCFG peripheral clock is enabled automatically.
  *       Lines 16–22 are internal lines and do not require EXTI_GPIO_PortCode.
- *       Only EXTI_MODE_INTERRUPT is currently implemented.
+ *       Supports both EXTI_MODE_INTERRUPT and EXTI_MODE_EVENT.
  * 
  * Refer to:
  * - RM0090 Reference Manual,   Section 12.3 EXTI registers
