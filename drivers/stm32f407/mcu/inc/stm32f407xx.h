@@ -240,25 +240,25 @@
  */
 typedef struct
 {
-    __IO uint32_t ISER[8];          /*<! Interrupt Set-enable Registers         | Address: 0xE000E100 - 0xE000E11C */
-    __IO uint32_t RESERVED0[24];    /*<!                                                                           */
+    __IO uint32_t ISER[8];          /*!< Interrupt Set-enable Registers         | Address: 0xE000E100 - 0xE000E11C */
+    __IO uint32_t RESERVED0[24];    /*!< Reserved                                                                  */
 
-    __IO uint32_t ICER[8];          /*<! Interrupt Clear-enable Registers       | Address: 0XE000E180 - 0xE000E19C */
-    __IO uint32_t RESERVED1[24];    /*<!                                                                           */
+    __IO uint32_t ICER[8];          /*!< Interrupt Clear-enable Registers       | Address: 0xE000E180 - 0xE000E19C */
+    __IO uint32_t RESERVED1[24];    /*!< Reserved                                                                  */
 
-    __IO uint32_t ISPR[8];          /*<! Interrupt Set-pending Registers        | Address: 0XE000E200 - 0xE000E21C */
-    __IO uint32_t RESERVED2[24];    /*<!                                                                           */
+    __IO uint32_t ISPR[8];          /*!< Interrupt Set-pending Registers        | Address: 0xE000E200 - 0xE000E21C */
+    __IO uint32_t RESERVED2[24];    /*!< Reserved                                                                  */
 
-    __IO uint32_t ICPR[8];          /*<! Interrupt Clear-pending Registers      | Address: 0XE000E280 - 0xE000E29C */
-    __IO uint32_t RESERVED3[24];    /*<!                                                                           */
+    __IO uint32_t ICPR[8];          /*!< Interrupt Clear-pending Registers      | Address: 0xE000E280 - 0xE000E29C */
+    __IO uint32_t RESERVED3[24];    /*!< Reserved                                                                  */
 
-    __IO uint32_t IABR[8];          /*<! Interrupt Active Bit Registers         | Address: 0xE000E300 - 0xE000E31C */
-    __IO uint32_t RESERVED4[56];    /*<!                                                                           */
+    __IO uint32_t IABR[8];          /*!< Interrupt Active Bit Registers         | Address: 0xE000E300 - 0xE000E31C */
+    __IO uint32_t RESERVED4[56];    /*!< Reserved                                                                  */
 
-    __IO uint8_t IPR[240];          /*<! Interrupt Priority Registers           | Address: 0xE000E400 - 0xE000E4EF */
-    __IO uint32_t RESERVED5[644];   /*<!                                                                           */
+    __IO uint8_t IPR[240];          /*!< Interrupt Priority Registers           | Address: 0xE000E400 - 0xE000E4EF */
+    __IO uint32_t RESERVED5[644];   /*!< Reserved                                                                  */
 
-    __IO uint32_t STIR;             /*<! Software Trigger Interrupt Registers   | Address: 0xE000EF00              */
+    __IO uint32_t STIR;             /*!< Software Trigger Interrupt Register    | Address: 0xE000EF00              */
 } NVIC_RegDef_t;
 
 
