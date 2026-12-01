@@ -10,6 +10,8 @@
 #include "i2c-driver.h"
 #include "rcc-driver.h"
 
+static uint8_t I2C_IsValidInstance(const I2C_RegDef_t *pI2Cx);
+
 static I2C_FunctionStatus_t I2C_ExecuteAddressPhaseWrite(I2C_Handle_t *pI2C_Handle, uint16_t SlaveAddress);
 static I2C_FunctionStatus_t I2C_ExecuteAddressPhaseRead(I2C_Handle_t *pI2C_Handle, uint16_t SlaveAddress);
 static void I2C_ExecuteAddressPhaseWriteIT(I2C_Handle_t *pI2C_Handle, uint16_t SlaveAddress);
@@ -38,10 +40,28 @@ static void I2C_ER_TIMEOUT_Handler(I2C_Handle_t *pI2C_Handle);
 static void I2C_ER_SMBALERT_Handler(I2C_Handle_t *pI2C_Handle);
 
 
+/* ================================================ STATIC HELPERS ================================================== */
+
+/**
+ * @brief Verify whether pI2Cx points to a valid STM32F407 I2C instance (I2C1, I2C2, I2C3)
+ */
+static uint8_t I2C_IsValidInstance(const I2C_RegDef_t *pI2Cx)
+{
+    if (pI2Cx == I2C1 || pI2Cx == I2C2 || pI2Cx == I2C3)
+        return SET;
+
+    return CLEAR;
+}
+
+
 /* ====================================================== APIs ====================================================== */
 
 I2C_FunctionStatus_t I2C_PeripheralClockControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 {
+    // Validate enable/disable state before touching RCC registers
+    if (EN_or_DI != ENABLE && EN_or_DI != DISABLE)
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
     if (pI2Cx == I2C1)
     {
         RCC_PeripheralClockControl(RCC_PERIPHERAL_I2C1, EN_or_DI);
@@ -68,6 +88,9 @@ I2C_FunctionStatus_t I2C_Init(I2C_Handle_t *pI2C_Handle)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
     
     I2C_RegDef_t *pI2Cx = pI2C_Handle->pI2Cx;
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
     I2C_ACKControl_t ACKControl = pI2C_Handle->I2C_Config.I2C_ACKControl;
     I2C_AddressMode_t AddressMode = pI2C_Handle->I2C_Config.I2C_AddressMode;
     I2C_DualAddress_t DualAddressMode = pI2C_Handle->I2C_Config.I2C_DualAddressMode;
@@ -77,104 +100,128 @@ I2C_FunctionStatus_t I2C_Init(I2C_Handle_t *pI2C_Handle)
     I2C_FMDutyCycle_t FMDutyCycle = pI2C_Handle->I2C_Config.I2C_FMDutyCycle;
     I2C_ClockStretch_t ClockStretch = pI2C_Handle->I2C_Config.I2C_ClockStretch;
     I2C_GeneralCall_t GeneralCall = pI2C_Handle->I2C_Config.I2C_GeneralCall;
-    
-    // Enable clock for the I2C peripheral
-    I2C_PeripheralClockControl(pI2Cx, ENABLE);
+
+    uint32_t tempreg_cr1 = I2C_CR1_RESET_VALUE;
+    uint32_t tempreg_cr2 = I2C_CR2_RESET_VALUE;
+    uint32_t tempreg_oar1 = I2C_OAR1_RESET_VALUE;
+    uint32_t tempreg_oar2 = I2C_OAR2_RESET_VALUE;
+    uint32_t tempreg_ccr = I2C_CCR_RESET_VALUE;
+    uint32_t tempreg_trise = I2C_TRISE_RESET_VALUE;
 
     // Configure ACK
     if (ACKControl == I2C_ACK_CONTROL_ENABLE)
-        I2C_ACKConfig(pI2Cx, ENABLE);
+        SET_BIT(tempreg_cr1, I2C_CR1_ACK_Pos);
     else if (ACKControl == I2C_ACK_CONTROL_DISABLE)
-        I2C_ACKConfig(pI2Cx, DISABLE);
+        CLEAR_BIT(tempreg_cr1, I2C_CR1_ACK_Pos);
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
-    // Configure address mode (7 or 10 bits) and dual address mode
-    pI2Cx->OAR1 &= ~(1023U << I2C_OAR1_ADD10_Pos);
-    pI2Cx->OAR1 |= (1U << 14); // Bit 14 should always be kept at 1 by software (RM0090 Reference Manual)
+    // Configure address mode (7 or 10 bits) and dual address mode with address range validation
+    tempreg_oar1 &= ~(1023U << I2C_OAR1_ADD10_Pos);
+    tempreg_oar1 |= (1U << 14U); // Bit 14 should always be kept at 1 by software (RM0090 Section 27.6.3)
     if (AddressMode == I2C_ADDRESS_MODE_7BIT)
     {
-        pI2Cx->OAR1 |= (DeviceAddress << I2C_OAR1_ADD7_Pos);
-        pI2Cx->OAR1 &= ~(1U << I2C_OAR1_ADDMODE_Pos);
+        if (DeviceAddress > 0x7FU)
+            return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+        tempreg_oar1 |= ((DeviceAddress & 0x7FU) << I2C_OAR1_ADD7_Pos);
+        CLEAR_BIT(tempreg_oar1, I2C_OAR1_ADDMODE_Pos);
 
         if (DualAddressMode == I2C_DUAL_ADDRESS_MODE_ENABLE)
         {
-            pI2Cx->OAR2 &= ~(127U << I2C_OAR2_ADD2_Pos);
-            pI2Cx->OAR2 |= (SecondaryAddress << I2C_OAR2_ADD2_Pos);
-            pI2Cx->OAR2 |= (1U << I2C_OAR2_ENDUAL_Pos);
+            if (SecondaryAddress > 0x7FU)
+                return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+            tempreg_oar2 &= ~(127U << I2C_OAR2_ADD2_Pos);
+            tempreg_oar2 |= ((SecondaryAddress & 0x7FU) << I2C_OAR2_ADD2_Pos);
+            SET_BIT(tempreg_oar2, I2C_OAR2_ENDUAL_Pos);
         }
         else if (DualAddressMode == I2C_DUAL_ADDRESS_MODE_DISABLE)
         {
-            pI2Cx->OAR2 &= ~(127U << I2C_OAR2_ADD2_Pos);
-            pI2Cx->OAR2 &= ~(1U << I2C_OAR2_ENDUAL_Pos);
+            tempreg_oar2 &= ~(127U << I2C_OAR2_ADD2_Pos);
+            CLEAR_BIT(tempreg_oar2, I2C_OAR2_ENDUAL_Pos);
         }
         else
             return I2C_FUNC_STATUS_INVALID_PARAMETER;
     }
     else if (AddressMode == I2C_ADDRESS_MODE_10BIT)
     {
-        pI2Cx->OAR1 |= (DeviceAddress << I2C_OAR1_ADD10_Pos);
-        pI2Cx->OAR1 |= (1U << I2C_OAR1_ADDMODE_Pos);
+        if (DeviceAddress > 0x03FFU)
+            return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+        tempreg_oar1 |= ((DeviceAddress & 0x03FFU) << I2C_OAR1_ADD10_Pos);
+        SET_BIT(tempreg_oar1, I2C_OAR1_ADDMODE_Pos);
     }
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
     
-    // Configure the FREQ field
+    // Configure the FREQ field (RM0090 Section 27.6.2: valid peripheral clock range is 2..50 MHz)
     uint32_t freq = (RCC_GetI2CClockFreq() / 1000000U);
-    pI2Cx->CR2 &= ~(63U << I2C_CR2_FREQ_Pos);
-    pI2Cx->CR2 |= (freq << I2C_CR2_FREQ_Pos);
+    if (freq < 2U || freq > 50U)
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
-    // CCR calculations
-    pI2Cx->CCR &= ~(4095U << I2C_CCR_CCR_Pos);
+    tempreg_cr2 &= ~(63U << I2C_CR2_FREQ_Pos);
+    tempreg_cr2 |= ((freq & 63U) << I2C_CR2_FREQ_Pos);
+
+    // CCR calculations and hardware range checks (RM0090 Section 27.6.8)
+    tempreg_ccr &= ~(4095U << I2C_CCR_CCR_Pos);
     uint32_t f_pclk1 = RCC_GetPCLK1Freq();
-    uint32_t ccr_value = 0;
+    uint32_t ccr_value = 0U;
 
     if (SCLSpeed == I2C_SCL_SPEED_STANDARD_MODE)
     {
-        pI2Cx->CCR &= ~(1U << I2C_CCR_FS_Pos);
+        CLEAR_BIT(tempreg_ccr, I2C_CCR_FS_Pos);
 
-        ccr_value = f_pclk1 / SCLSpeed / 2;
+        ccr_value = f_pclk1 / SCLSpeed / 2U;
+        if (ccr_value < 4U || ccr_value > 0x0FFFU) // Sm mode minimum CCR is 0x04
+            return I2C_FUNC_STATUS_INVALID_PARAMETER;
     }
     else if (SCLSpeed == I2C_SCL_SPEED_FAST_MODE_200K || SCLSpeed == I2C_SCL_SPEED_FAST_MODE_400K)
     {
-        pI2Cx->CCR |= (1U << I2C_CCR_FS_Pos);
+        if (freq < 4U) // Fast mode requires PCLK1 >= 4 MHz (RM0090 Section 27.6.2)
+            return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+        SET_BIT(tempreg_ccr, I2C_CCR_FS_Pos);
 
         if (FMDutyCycle == I2C_FM_DUTY_CYCLE_2)
         {
-            pI2Cx->CCR &= ~(1U << I2C_CCR_DUTY_Pos);
-            ccr_value = f_pclk1 / SCLSpeed / 3;
+            CLEAR_BIT(tempreg_ccr, I2C_CCR_DUTY_Pos);
+            ccr_value = f_pclk1 / SCLSpeed / 3U;
         }
         else if (FMDutyCycle == I2C_FM_DUTY_CYCLE_16_9)
         {
-            pI2Cx->CCR |= (1U << I2C_CCR_DUTY_Pos);
-            ccr_value = f_pclk1 / SCLSpeed / 25;
+            SET_BIT(tempreg_ccr, I2C_CCR_DUTY_Pos);
+            ccr_value = f_pclk1 / SCLSpeed / 25U;
         }
         else
+            return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+        if (ccr_value == 0U || ccr_value > 0x0FFFU)
             return I2C_FUNC_STATUS_INVALID_PARAMETER;
     }
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
-    pI2Cx->CCR |= (ccr_value << I2C_CCR_CCR_Pos);
+    tempreg_ccr |= ((ccr_value & 0x0FFFU) << I2C_CCR_CCR_Pos);
 
     // Configure general call
     if (GeneralCall == I2C_GENERAL_CALL_DISABLE)
-        pI2Cx->CR1 &= ~(1U << I2C_CR1_ENGC_Pos);
+        CLEAR_BIT(tempreg_cr1, I2C_CR1_ENGC_Pos);
     else if (GeneralCall == I2C_GENERAL_CALL_ENABLE)
-        pI2Cx->CR1 |= (1U << I2C_CR1_ENGC_Pos);
+        SET_BIT(tempreg_cr1, I2C_CR1_ENGC_Pos);
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
     
     // Configure clock stretching
     if (ClockStretch == I2C_CLOCK_STRETCH_DISABLE)
-        pI2Cx->CR1 |= (1U << I2C_CR1_NOSTRETCH_Pos);
+        SET_BIT(tempreg_cr1, I2C_CR1_NOSTRETCH_Pos);
     else if (ClockStretch == I2C_CLOCK_STRETCH_ENABLE)
-        pI2Cx->CR1 &= ~(1U << I2C_CR1_NOSTRETCH_Pos);
+        CLEAR_BIT(tempreg_cr1, I2C_CR1_NOSTRETCH_Pos);
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
 
     // TRISE Configuration
-    uint32_t pclk1_mhz = RCC_GetPCLK1Freq() / 1000000U;
+    uint32_t pclk1_mhz = f_pclk1 / 1000000U;
     uint32_t trise_value;
     if (SCLSpeed == I2C_SCL_SPEED_STANDARD_MODE)
         trise_value = (pclk1_mhz * I2C_MAX_RISE_TIME_STANDARD_NS / 1000U) + 1U; // 1000ns
@@ -183,7 +230,17 @@ I2C_FunctionStatus_t I2C_Init(I2C_Handle_t *pI2C_Handle)
     else
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
     
-    pI2Cx->TRISE = (uint8_t)(trise_value & I2C_TRISE_MASK);
+    tempreg_trise = (trise_value & I2C_TRISE_MASK);
+
+    // Enable clock for the I2C peripheral and apply configuration
+    I2C_PeripheralClockControl(pI2Cx, ENABLE);
+
+    pI2Cx->CR1 = tempreg_cr1;
+    pI2Cx->CR2 = tempreg_cr2;
+    pI2Cx->OAR1 = tempreg_oar1;
+    pI2Cx->OAR2 = tempreg_oar2;
+    pI2Cx->CCR = tempreg_ccr;
+    pI2Cx->TRISE = tempreg_trise;
 
     return I2C_FUNC_STATUS_OK;
 }
@@ -213,84 +270,109 @@ I2C_FunctionStatus_t I2C_DeInit(I2C_RegDef_t *pI2Cx)
 
 I2C_FunctionStatus_t I2C_PeripheralControl(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 {
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return I2C_FUNC_STATUS_ERROR;
+
     if (EN_or_DI == ENABLE)
     {
-        pI2Cx->CR1 |= (1U << I2C_CR1_PE_Pos);
+        SET_BIT(pI2Cx->CR1, I2C_CR1_PE_Pos);
         return I2C_FUNC_STATUS_OK;
     }
     else if (EN_or_DI == DISABLE)
     {
-        pI2Cx->CR1 &= ~(1U << I2C_CR1_PE_Pos);
+        CLEAR_BIT(pI2Cx->CR1, I2C_CR1_PE_Pos);
         return I2C_FUNC_STATUS_OK;
     }
 
-    return I2C_FUNC_STATUS_ERROR;
+    return I2C_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
 uint8_t I2C_GetFlagStatus(I2C_RegDef_t *pI2Cx, uint32_t FlagName)
 {
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return CLEAR;
+
     uint32_t SR1_or_SR2 = FlagName & I2C_SR_MASK;
     uint32_t flag_position = FlagName & I2C_FLAGPOS_MASK;
 
+    // Valid SR1/SR2 status flags reside within bits [15:0]
+    if (flag_position > 15U)
+        return CLEAR;
+
     if (SR1_or_SR2 == I2C_FLAG_SR1)
-        return ((pI2Cx->SR1 >> flag_position) & 1U);
+        return (uint8_t)READ_BIT(pI2Cx->SR1, flag_position);
     else if (SR1_or_SR2 == I2C_FLAG_SR2)
-        return ((pI2Cx->SR2 >> flag_position) & 1U);
+        return (uint8_t)READ_BIT(pI2Cx->SR2, flag_position);
     
-    return 0;
+    return CLEAR;
 }
 
 
 I2C_FunctionStatus_t I2C_ACKConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 {
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return I2C_FUNC_STATUS_ERROR;
+
     if (EN_or_DI == ENABLE)
     {
-        pI2Cx->CR1 |= (1U << I2C_CR1_ACK_Pos);
+        SET_BIT(pI2Cx->CR1, I2C_CR1_ACK_Pos);
         return I2C_FUNC_STATUS_OK;
     }
     else if (EN_or_DI == DISABLE)
     {
-        pI2Cx->CR1 &= ~(1U << I2C_CR1_ACK_Pos);
+        CLEAR_BIT(pI2Cx->CR1, I2C_CR1_ACK_Pos);
         return I2C_FUNC_STATUS_OK;
     }
 
-    return I2C_FUNC_STATUS_ERROR;
+    return I2C_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
 I2C_FunctionStatus_t I2C_POSConfig(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 {
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return I2C_FUNC_STATUS_ERROR;
+
     if (EN_or_DI == ENABLE)
     {
-        pI2Cx->CR1 |= (1U << I2C_CR1_POS_Pos);
+        SET_BIT(pI2Cx->CR1, I2C_CR1_POS_Pos);
         return I2C_FUNC_STATUS_OK;
     }
     else if (EN_or_DI == DISABLE)
     {
-        pI2Cx->CR1 &= ~(1U << I2C_CR1_POS_Pos);
+        CLEAR_BIT(pI2Cx->CR1, I2C_CR1_POS_Pos);
         return I2C_FUNC_STATUS_OK;
     }
 
-    return I2C_FUNC_STATUS_ERROR;
+    return I2C_FUNC_STATUS_INVALID_PARAMETER;
 }
 
 
 uint8_t I2C_IsBusy(I2C_RegDef_t *pI2Cx)
 {
-    return (pI2Cx->SR2 >> I2C_SR2_BUSY_Pos) & 1U;
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return CLEAR;
+
+    return (uint8_t)READ_BIT(pI2Cx->SR2, I2C_SR2_BUSY_Pos);
 }
 
 
 void I2C_GeneratStartCondition(I2C_RegDef_t *pI2Cx)
 {
-    pI2Cx->CR1 |= (1U << I2C_CR1_START_Pos);
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return;
+
+    SET_BIT(pI2Cx->CR1, I2C_CR1_START_Pos);
 }
 
 
 void I2C_GenerateStopCondition(I2C_RegDef_t *pI2Cx)
 {
-    pI2Cx->CR1 |= (1U << I2C_CR1_STOP_Pos);
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return;
+
+    SET_BIT(pI2Cx->CR1, I2C_CR1_STOP_Pos);
 }
 
 
@@ -368,8 +450,17 @@ static inline void I2C_ClearAFFlag(I2C_RegDef_t *pI2Cx)
 
 I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
-    if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0)
+    // Validate handle, peripheral instance, buffer, length, 7-bit slave address, and repeated-start option
+    if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0U)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR ||
+        pI2C_Handle->I2C_Config.I2C_AddressMode != I2C_ADDRESS_MODE_7BIT ||
+        SlaveAddress > 0x7FU ||
+        (Sr != I2C_SR_DISABLE && Sr != I2C_SR_ENABLE))
+    {
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     // Start phase
     I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
@@ -403,8 +494,17 @@ I2C_FunctionStatus_t I2C_MasterSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxB
 
 I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
-    if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0)
+    // Validate handle, peripheral instance, buffer, length, 7-bit slave address, and repeated-start option
+    if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0U)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR ||
+        pI2C_Handle->I2C_Config.I2C_AddressMode != I2C_ADDRESS_MODE_7BIT ||
+        SlaveAddress > 0x7FU ||
+        (Sr != I2C_SR_DISABLE && Sr != I2C_SR_ENABLE))
+    {
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     // Start phase
     I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
@@ -509,8 +609,17 @@ I2C_FunctionStatus_t I2C_MasterReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *p
 
 I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
-    if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0)
+    // Validate handle, peripheral instance, buffer, length, 7-bit slave address, and repeated-start option
+    if (pI2C_Handle == NULL || pTxBuffer == NULL || DataLength == 0U)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR ||
+        pI2C_Handle->I2C_Config.I2C_AddressMode != I2C_ADDRESS_MODE_7BIT ||
+        SlaveAddress > 0x7FU ||
+        (Sr != I2C_SR_DISABLE && Sr != I2C_SR_ENABLE))
+    {
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     if (pI2C_Handle->TxRxState != I2C_APP_STATE_READY)
         return I2C_FUNC_STATUS_BUSY;
@@ -518,20 +627,18 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
     pI2C_Handle->pTxBuffer = pTxBuffer;
     pI2C_Handle->TxLen = DataLength;
     pI2C_Handle->TxRxState = I2C_APP_STATE_EV_TX;
-    pI2C_Handle->DevAddr = SlaveAddress;
+    pI2C_Handle->DevAddr = (uint8_t)SlaveAddress;
     pI2C_Handle->Sr = Sr;
 
     // Start phase
     I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
 
-    // Enable Error interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
-
-    // Enable Event interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-
-    // Enable Buffer interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+    // Enable Error, Event, and Buffer interrupt enable bits
+    uint32_t tempreg_cr2 = pI2C_Handle->pI2Cx->CR2;
+    SET_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+    SET_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+    SET_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+    pI2C_Handle->pI2Cx->CR2 = tempreg_cr2;
 
     return I2C_FUNC_STATUS_OK;
 }
@@ -539,8 +646,17 @@ I2C_FunctionStatus_t I2C_MasterSendDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pT
 
 I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer, uint32_t DataLength, uint16_t SlaveAddress, I2C_SR_t Sr)
 {
-    if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0)
+    // Validate handle, peripheral instance, buffer, length, 7-bit slave address, and repeated-start option
+    if (pI2C_Handle == NULL || pRxBuffer == NULL || DataLength == 0U)
         return I2C_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR ||
+        pI2C_Handle->I2C_Config.I2C_AddressMode != I2C_ADDRESS_MODE_7BIT ||
+        SlaveAddress > 0x7FU ||
+        (Sr != I2C_SR_DISABLE && Sr != I2C_SR_ENABLE))
+    {
+        return I2C_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     if (pI2C_Handle->TxRxState != I2C_APP_STATE_READY)
         return I2C_FUNC_STATUS_BUSY;
@@ -548,20 +664,18 @@ I2C_FunctionStatus_t I2C_MasterReceiveDataIT(I2C_Handle_t *pI2C_Handle, uint8_t 
     pI2C_Handle->pRxBuffer = pRxBuffer;
     pI2C_Handle->RxLen = DataLength;
     pI2C_Handle->TxRxState = I2C_APP_STATE_EV_RX;
-    pI2C_Handle->DevAddr = SlaveAddress;
+    pI2C_Handle->DevAddr = (uint8_t)SlaveAddress;
     pI2C_Handle->Sr = Sr;
 
     // Start phase
     I2C_GeneratStartCondition(pI2C_Handle->pI2Cx);
 
-    // Enable Error interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
-
-    // Enable Event interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-
-    // Enable Buffer interrupt enable bit
-    SET_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+    // Enable Error, Event, and Buffer interrupt enable bits
+    uint32_t tempreg_cr2 = pI2C_Handle->pI2Cx->CR2;
+    SET_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+    SET_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+    SET_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+    pI2C_Handle->pI2Cx->CR2 = tempreg_cr2;
 
     return I2C_FUNC_STATUS_OK;
 }
@@ -839,6 +953,9 @@ static void I2C_EV_TXE_Handler(I2C_Handle_t *pI2C_Handle)
 
 void I2C_EV_IRQHandling(I2C_Handle_t *pI2C_Handle)
 {
+    if (pI2C_Handle == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
     uint32_t events = I2C_GetPendingEvents(pI2C_Handle->pI2Cx);
 
     if (events & I2C_IRQ_EVENT_SB)
@@ -900,6 +1017,9 @@ static void I2C_ER_SMBALERT_Handler(I2C_Handle_t *pI2C_Handle) {
 
 void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle)
 {
+    if (pI2C_Handle == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
     uint32_t errors = I2C_GetPendingErrors(pI2C_Handle->pI2Cx);
 
     if (errors & I2C_IRQ_ERROR_BERR)
@@ -921,24 +1041,34 @@ void I2C_ER_IRQHandling(I2C_Handle_t *pI2C_Handle)
 
 void I2C_CloseTx(I2C_Handle_t *pI2C_Handle)
 {
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
+    if (pI2C_Handle == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
+    uint32_t tempreg_cr2 = pI2C_Handle->pI2Cx->CR2;
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+    pI2C_Handle->pI2Cx->CR2 = tempreg_cr2;
     
     pI2C_Handle->pTxBuffer = NULL;
-    pI2C_Handle->TxLen = 0;
+    pI2C_Handle->TxLen = 0U;
     pI2C_Handle->TxRxState = I2C_APP_STATE_READY;
 }
 
 
 void I2C_CloseRx(I2C_Handle_t *pI2C_Handle)
 {
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-    CLEAR_BIT(pI2C_Handle->pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
+    if (pI2C_Handle == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
+    uint32_t tempreg_cr2 = pI2C_Handle->pI2Cx->CR2;
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+    CLEAR_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+    pI2C_Handle->pI2Cx->CR2 = tempreg_cr2;
 
     pI2C_Handle->pRxBuffer = NULL;
-    pI2C_Handle->RxLen = 0;
+    pI2C_Handle->RxLen = 0U;
     pI2C_Handle->TxRxState = I2C_APP_STATE_READY;
 
     I2C_POSConfig(pI2C_Handle->pI2Cx, DISABLE);
@@ -964,28 +1094,41 @@ __weak void I2C_AppErrorCallBack(I2C_Handle_t *pI2C_Handle, I2C_AppState_t AppSt
 
 void I2C_SlaveSendData(I2C_Handle_t *pI2C_Handle, uint8_t *pTxBuffer)
 {
+    if (pI2C_Handle == NULL || pTxBuffer == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
     pI2C_Handle->pI2Cx->DR = *pTxBuffer;
 }
 
 
 void I2C_SlaveReceiveData(I2C_Handle_t *pI2C_Handle, uint8_t *pRxBuffer)
 {
+    if (pI2C_Handle == NULL || pRxBuffer == NULL || I2C_IsValidInstance(pI2C_Handle->pI2Cx) == CLEAR)
+        return;
+
     *pRxBuffer = (uint8_t)(pI2C_Handle->pI2Cx->DR);
 }
 
 
 void I2C_ActiveSlaveModeInterrupt(I2C_RegDef_t *pI2Cx, uint8_t EN_or_DI)
 {
+    if (I2C_IsValidInstance(pI2Cx) == CLEAR)
+        return;
+
+    uint32_t tempreg_cr2 = pI2Cx->CR2;
+
     if (EN_or_DI == ENABLE)
     {
-        SET_BIT(pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
-        SET_BIT(pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-        SET_BIT(pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+        SET_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+        SET_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+        SET_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+        pI2Cx->CR2 = tempreg_cr2;
     }
     else if (EN_or_DI == DISABLE)
     {
-        CLEAR_BIT(pI2Cx->CR2, I2C_CR2_ITERREN_Pos);
-        CLEAR_BIT(pI2Cx->CR2, I2C_CR2_ITEVTEN_Pos);
-        CLEAR_BIT(pI2Cx->CR2, I2C_CR2_ITBUFEN_Pos);
+        CLEAR_BIT(tempreg_cr2, I2C_CR2_ITERREN_Pos);
+        CLEAR_BIT(tempreg_cr2, I2C_CR2_ITEVTEN_Pos);
+        CLEAR_BIT(tempreg_cr2, I2C_CR2_ITBUFEN_Pos);
+        pI2Cx->CR2 = tempreg_cr2;
     }
 }
