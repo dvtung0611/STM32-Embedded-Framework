@@ -112,10 +112,12 @@ typedef enum
  */
 typedef enum
 {
-    SPI_FUNC_STATUS_OK = 0U,
-    SPI_FUNC_STATUS_BUSY,
-    SPI_FUNC_STATUS_ERROR,
-    SPI_FUNC_STATUS_INVALID_PARAMETER
+    SPI_FUNC_STATUS_OK = 0U,                /*!< Operation completed successfully */
+    SPI_FUNC_STATUS_BUSY,                   /*!< SPI peripheral is currently busy */
+    SPI_FUNC_STATUS_ERROR,                  /*!< Invalid SPI instance or transfer completion error */
+    SPI_FUNC_STATUS_INVALID_PARAMETER,      /*!< NULL pointer or unsupported/mismatched parameter */
+    SPI_FUNC_STATUS_HANDLE,                 /*!< SPI interrupt event was matched and handled */
+    SPI_FUNC_STATUS_NOT_HANDLE              /*!< No active SPI interrupt event was handled */
 } SPI_FunctionStatus_t;
 
 
@@ -317,8 +319,13 @@ typedef struct
 /**
  * @brief Enable or disable clock for SPI peripheral
  * 
- * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
+ * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2, SPI3)
  * @param EN_or_DI ENABLE or DISABLE macro
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK                : Clock operation succeeded
+ *         - SPI_FUNC_STATUS_ERROR             : Invalid SPI peripheral pointer
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @note Must enable clock before using SPI registers
  * 
@@ -326,7 +333,7 @@ typedef struct
  * - RM0090 Reference Manual,	Section 7.3.13 RCC APB1 peripheral clock enable register (RCC_APB1ENR)
  *                              Section 7.3.14 RCC APB2 peripheral clock enable register (RCC_APB2ENR)
  */
-void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
+SPI_FunctionStatus_t SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
 
 
 /**
@@ -350,8 +357,9 @@ void SPI_PeripheralClockControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
  *
  *          This configuration is applied by modifying SPI registers: CR1
  * 
- * @note This function automatically enables the peripheral clock for pSPIx and resets
- *       SPI_CR1 to SPI_CR1_RESET_VALUE before applying the new configuration.
+ * @note This function automatically enables the peripheral clock for pSPIx, resets
+ *       SPI_CR1 to SPI_CR1_RESET_VALUE before applying the new configuration, and
+ *       resets the handle's runtime interrupt transfer state to SPI_PERI_STATE_READY.
  *       Call this function while the SPI peripheral is disabled (SPE = 0).
  * 
  * Refer to:
@@ -363,7 +371,11 @@ SPI_FunctionStatus_t SPI_Init(SPI_Handle_t *pSPI_Handle);
 /**
  * @brief Reset SPI peripheral to default state
  * 
- * @param pSPIx Pointer to SPI peripheral (SPI1, SPI2,...)
+ * @param pSPIx Pointer to SPI peripheral (SPI1, SPI2, SPI3)
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK    : Peripheral reset succeeded
+ *         - SPI_FUNC_STATUS_ERROR : Invalid SPI peripheral pointer
  * 
  * @note This function resets the selected SPI peripheral using RCC reset register.
  *       After reset, all SPI registers return to default values.
@@ -372,7 +384,7 @@ SPI_FunctionStatus_t SPI_Init(SPI_Handle_t *pSPI_Handle);
  * - RM0090 Reference Manual,   Section 7.3.8 RCC APB1 peripheral reset register (RCC_APB1RSTR)
  *                              Section 7.3.9 RCC APB2 peripheral reset register (RCC_APB2RSTR)
  */
-void SPI_DeInit(SPI_RegDef_t *pSPIx);
+SPI_FunctionStatus_t SPI_DeInit(SPI_RegDef_t *pSPIx);
 
 
 /**
@@ -381,7 +393,7 @@ void SPI_DeInit(SPI_RegDef_t *pSPIx);
  * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
  * @param FlagName Flag name in the SPI_SR (SPI Status Register) | @SPI_FLAG
  * 
- * @return uint8_t Flag status is set (1) or reset (0)
+ * @return uint8_t Flag status is set (1) or reset (0) (returns CLEAR if pSPIx or FlagName is invalid)
  * 
  * @note Reads the bit corresponding to FlagName directly from SPI_SR.
  * 
@@ -394,8 +406,13 @@ uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName);
 /**
  * @brief Enable or disable the SPI peripheral
  * 
- * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
+ * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2, SPI3)
  * @param EN_or_DI ENABLE or DISABLE macro
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK                : Enable/Disable succeeded
+ *         - SPI_FUNC_STATUS_ERROR             : Invalid SPI peripheral pointer
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @details Set the SPE bit in the SPI_CR1 register:
  *          0: Peripheral disable
@@ -410,14 +427,19 @@ uint8_t SPI_GetFlagStatus(SPI_RegDef_t *pSPIx, uint8_t FlagName);
  * @warning If enable the peripheral before configuring the SPI register.
  *          the configuration won't take effect.
  */
-void SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
+SPI_FunctionStatus_t SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
 
 
 /**
  * @brief Configure the SSI (Internal Slave Select) bit for the SPI peripheral
  * 
- * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
+ * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2, SPI3)
  * @param SE_or_CL SET or CLEAR macro
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK                : SSI bit updated successfully
+ *         - SPI_FUNC_STATUS_ERROR             : Invalid SPI peripheral pointer
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid SE_or_CL value
  * 
  * @details This function sets or clears the SSI bit in the SPI_CR1 register.
  *          The SSI bit is used only in master mode to control the internal 
@@ -430,14 +452,19 @@ void SPI_PeripheralControl(SPI_RegDef_t *pSPIx, uint8_t EN_or_DI);
  * Refer to:
  * - RM0090 Reference Manual,   Section 28.5.1 SPI control register 1 (SPI_CR1)
  */
-void SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
+SPI_FunctionStatus_t SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
 
 
 /**
  * @brief Configure the SSOE (SS output enable) bit for the SPI peripheral
  * 
- * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2,...)
+ * @param pSPIx    Pointer to SPI peripheral (SPI1, SPI2, SPI3)
  * @param SE_or_CL SET or CLEAR macro
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_OK                : SSOE bit updated successfully
+ *         - SPI_FUNC_STATUS_ERROR             : Invalid SPI peripheral pointer
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : Invalid SE_or_CL value
  * 
  * @details This function sets or clears the SSOE bit in the SPI_CR2 register.
  *          The SSOE bit is used only in master mode when hardware slave 
@@ -458,13 +485,18 @@ void SPI_SSIConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
  * - RM0090 Reference Manual,   Section 28.3.1 General description
  *                              Section 28.5.2 SPI control register 2 (SPI_CR2)         
  */
-void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
+SPI_FunctionStatus_t SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
 
 
 /**
  * @brief Handle SPI interrupt events
  * 
  * @param pSPI_Handle Pointer to SPI handle structure
+ * 
+ * @return SPI_FunctionStatus_t
+ *         - SPI_FUNC_STATUS_HANDLE            : One or more active SPI interrupt events were handled
+ *         - SPI_FUNC_STATUS_NOT_HANDLE        : No enabled SPI interrupt event required handling
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : NULL handle, invalid peripheral, or corrupted transfer state
  * 
  * @details This function checks and handles active SPI interrupt sources:
  *          - OVR  : Overrun error interrupt
@@ -488,7 +520,7 @@ void SPI_SSOEConfig(SPI_RegDef_t *pSPIx, uint8_t SE_or_CL);
  * - RM0090 Reference Manual,   Section 28.5.2 SPI control register 2 (SPI_CR2)
  *                              Section 28.5.3 SPI status register (SPI_SR)
  */
-void SPI_IRQHandling(SPI_Handle_t *pSPI_Handle);
+SPI_FunctionStatus_t SPI_IRQHandling(SPI_Handle_t *pSPI_Handle);
 
 
 /**
@@ -692,9 +724,10 @@ SPI_FunctionStatus_t SPI_TransmitReceiveIT(SPI_Handle_t *pSPI_Handle, uint8_t *p
  * @param  pSPI_Handle Pointer to SPI handle structure
  * 
  * @return SPI_FunctionStatus_t
- *         - SPI_FUNC_STATUS_OK    : Transfer successfully finalized
- *         - SPI_FUNC_STATUS_ERROR : Invalid completion state detected
- *         - SPI_FUNC_STATUS_BUSY  : Transfer still in progress
+ *         - SPI_FUNC_STATUS_OK                : Transfer successfully finalized
+ *         - SPI_FUNC_STATUS_ERROR             : Invalid completion state detected
+ *         - SPI_FUNC_STATUS_BUSY              : Transfer still in progress
+ *         - SPI_FUNC_STATUS_INVALID_PARAMETER : NULL handle or invalid SPI peripheral pointer
  * 
  * @details
  *  - This function is intended to be called repeatedly from the
