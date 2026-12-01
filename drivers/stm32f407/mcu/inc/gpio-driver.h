@@ -55,8 +55,20 @@ typedef enum
     GPIO_PORT_CODE_GPIOH,
     GPIO_PORT_CODE_GPIOI,
 
-    GPIO_MAX_PORTCODE = GPIO_PORT_CODE_GPIOI
+    GPIO_MAX_PORTCODE      = GPIO_PORT_CODE_GPIOI,
+    GPIO_PORT_CODE_INVALID = 0xFFU
 } GPIO_PortCode_t;
+
+
+/**
+ * @GPIO_FUNCTION_STATUS
+ */
+typedef enum
+{
+    GPIO_FUNC_STATUS_OK = 0U,               /*!< Operation completed successfully */
+    GPIO_FUNC_STATUS_ERROR,                 /*!< Invalid GPIO port pointer or hardware lock verification failed */
+    GPIO_FUNC_STATUS_INVALID_PARAMETER      /*!< NULL handle or out-of-range pin/configuration parameter */
+} GPIO_FunctionStatus_t;
 
 
 /**
@@ -410,21 +422,30 @@ typedef struct
 /**
  * @brief Enable or disable clock for GPIO peripheral
  * 
- * @param pGPIOx   GPIO port base address (e.g. GPIOA, GPIOB)
+ * @param pGPIOx   GPIO port base address (GPIOA..GPIOI)
  * @param EN_or_DI ENABLE or DISABLE macro
+ * 
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Clock operation succeeded
+ *         - GPIO_FUNC_STATUS_ERROR             : Invalid GPIO port base address
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : Invalid EN_or_DI value
  * 
  * @note Must enable clock before using GPIO registers
  * 
  * Refer to:
  * - RM0090 Reference Manual,	Section 7.3.10 RCC AHB1 peripheral clock enable register (RCC_AHB1ENR)
  */
-void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
+GPIO_FunctionStatus_t GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
 
 
 /**
  * @brief Initialize and configure a GPIO pin
  * 
  * @param pGPIO_Handle Pointer to GPIO handle structure
+ * 
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Pin configured successfully
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : NULL handle, invalid port, or out-of-range pin configuration
  * 
  * @details This function configures the selected GPIO pin by:
  *          - Setting pin mode (Input, Output, Alternate, Analog)
@@ -443,13 +464,17 @@ void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI);
  * Refer to:
  * - RM0090 Reference Manual,   Section 8.4 GPIO registers
  */
-void GPIO_Init(GPIO_Handle_t *pGPIO_Handle);
+GPIO_FunctionStatus_t GPIO_Init(GPIO_Handle_t *pGPIO_Handle);
 
 
 /**
  * @brief Reset the specified GPIO peripheral
  * 
- * @param pGPIOx Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
+ * @param pGPIOx Pointer to GPIO port (GPIOA..GPIOI)
+ * 
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK    : Port reset succeeded
+ *         - GPIO_FUNC_STATUS_ERROR : Invalid GPIO port base address
  * 
  * @details All GPIO registers will be restored to their default reset values.
  * 
@@ -459,7 +484,7 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle);
  * Refer to:
  * - RM0090 Reference Manual,   Section 7.3.5 RCC AHB1 peripheral reset register (RCC_AHB1RSTR)
  */
-void GPIO_DeInit(GPIO_RegDef_t *pGPIOx);
+GPIO_FunctionStatus_t GPIO_DeInit(GPIO_RegDef_t *pGPIOx);
 
 
 /**
@@ -468,7 +493,7 @@ void GPIO_DeInit(GPIO_RegDef_t *pGPIOx);
  * @param pGPIOx    Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * @param PinNumber GPIO pin number (0–15) | @GPIO_PIN
  * 
- * @return uint8_t Logic level of the pin (0 or 1)
+ * @return uint8_t Logic level of the pin (SET or CLEAR; returns CLEAR if parameters are invalid)
  * 
  * @details Reads the corresponding bit from the IDR (Input Data Register)
  *          and returns its value.
@@ -486,7 +511,7 @@ uint8_t GPIO_ReadFrom_InputPin(GPIO_RegDef_t const *pGPIOx, GPIO_Pin_t PinNumber
  *
  * @param pGPIOx Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  *
- * @return uint16_t 16-bit value representing all pin states
+ * @return uint16_t 16-bit value representing all pin states (0 if pGPIOx is invalid)
  *
  * @details Returns the full content of the IDR (Input Data Register)
  * 
@@ -499,21 +524,24 @@ uint16_t GPIO_ReadFrom_InputPort(GPIO_RegDef_t const *pGPIOx);
 
 
 /**
- * @brief Write a value to a specific GPIO output pin
+ * @brief Write a value to a specific GPIO output pin atomically via BSRR
  * 
  * @param pGPIOx    Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * @param PinNumber GPIO pin number (0–15) | @GPIO_PIN
  * @param Value     SET or CLEAR macro
  * 
- * @details Sets or clears the corresponding bit in the ODR (Output Data Register)
- *          to drive the pin HIGH or LOW.
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Output state updated
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : Invalid GPIO port, pin number > 15, or invalid Value
+ * 
+ * @details Atomically sets or resets the corresponding ODR bit by writing to BSRR.
  * 
  * @note Ensure the GPIO port clock is enabled and the pin is configured as output before writing.
  * 
  * Refer to:
- * - RM0090 Reference Manual,   Section 8.4.6 GPIO port output data register (GPIOx_ODR)
+ * - RM0090 Reference Manual,   Section 8.4.7 GPIO port bit set/reset register (GPIOx_BSRR)
  */
-void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t Value);
+GPIO_FunctionStatus_t GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t Value);
 
 
 /**
@@ -521,6 +549,10 @@ void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t
  * 
  * @param pGPIOx Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * @param Value  16-bit value to be written to the port
+ * 
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Port output updated
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : Invalid GPIO port base address
  * 
  * @details Writes directly to the ODR (Output Data Register)
  * 
@@ -530,24 +562,28 @@ void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t
  * Refer to:
  * - RM0090 Reference Manual, Section 8.4.6 GPIO port output data register (GPIOx_ODR)
  */
-void GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value);
+GPIO_FunctionStatus_t GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value);
 
 
 /**
- * @brief Toggle the state of a specific GPIO output pin
+ * @brief Toggle the state of a specific GPIO output pin atomically via BSRR
  * 
  * @param pGPIOx    Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * @param PinNumber GPIO pin number (0–15) | @GPIO_PIN
  * 
- * @details Inverts the current logic level of the selected pin by
- *          XORing the corresponding bit in the ODR (Output Data Register).
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Output pin toggled
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : Invalid GPIO port or pin number > 15
+ * 
+ * @details Reads the current pin level in ODR and writes the opposite bit mask to BSRR
+ *          so other pins on the same port cannot be clobbered by a read-modify-write race.
  * 
  * @note Ensure the GPIO port clock is enabled and the pin is configured as output.
  * 
  * Refer to:
- * - RM0090 Reference Manual, Section 8.4.6 GPIO port output data register (GPIOx_ODR)
+ * - RM0090 Reference Manual, Section 8.4.7 GPIO port bit set/reset register (GPIOx_BSRR)
  */
-void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
+GPIO_FunctionStatus_t GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
 
 
 /**
@@ -556,18 +592,23 @@ void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
  * @param pGPIOx    Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * @param PinNumber GPIO pin number (0–15) | @GPIO_PIN
  * 
+ * @return GPIO_FunctionStatus_t
+ *         - GPIO_FUNC_STATUS_OK                : Pin configuration locked and verified (LCKK = 1)
+ *         - GPIO_FUNC_STATUS_ERROR             : Lock sequence failed (e.g. port already locked earlier)
+ *         - GPIO_FUNC_STATUS_INVALID_PARAMETER : Invalid GPIO port or pin number > 15
+ * 
  * @details Locks the configuration of the selected pin by performing
  *          the required lock sequence on the LCKR register (LCKK bit).
  *          After locking, GPIO configuration registers cannot be modified
  *          until the next system reset.
  * 
  * @note Executes the LCKK lock key write sequence (1 -> 0 -> 1) followed by
- *       two dummy reads of GPIOx_LCKR.
+ *       read-back verification of LCKK and the target pin lock bit.
  * 
  * Refer to:
  * - RM0090 Reference Manual, Section 8.4.8 GPIO port configuration lock register (GPIOx_LCKR)
  */
-void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
+GPIO_FunctionStatus_t GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
 
 
 /**
@@ -575,19 +616,16 @@ void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber);
  * 
  * @param pGPIOx Pointer to GPIO port (e.g. GPIOA, GPIOB, ...)
  * 
- * @return GPIO_PortCode_t Corresponding GPIO port code (GPIO_PORT_CODE_GPIOA..GPIO_PORT_CODE_GPIOI)
+ * @return GPIO_PortCode_t Corresponding GPIO port code (GPIO_PORT_CODE_GPIOA..GPIO_PORT_CODE_GPIOI),
+ *         or GPIO_PORT_CODE_INVALID (0xFF) if pGPIOx is NULL or unrecognized.
  * 
  * @details Converts a GPIO peripheral base address into its associated
- *          port code value. The returned port code is typically used
- *          for EXTI configuration or peripheral mapping.
- * 
- * @note Returns GPIO_PORT_CODE_GPIOA as default fallback if pGPIOx does not
- *       match GPIOA through GPIOI.
+ *          port code value for SYSCFG EXTI mapping.
  * 
  * Refer to:
  * - RM0090 Reference Manual, Section 9.2.3 SYSCFG external interrupt configuration registers
  */
-GPIO_PortCode_t GPIO_GetPortCode(GPIO_RegDef_t *pGPIOx);
+GPIO_PortCode_t GPIO_GetPortCode(const GPIO_RegDef_t *pGPIOx);
 
 
 #endif /* INC_GPIO_DRIVER_H_ */
