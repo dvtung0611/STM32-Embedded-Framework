@@ -32,11 +32,14 @@ static uint8_t GPIO_IsValidInstance(const GPIO_RegDef_t *pGPIOx)
 
 /* ====================================================== APIs ====================================================== */
 
-void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI)
+/**
+ * @brief Enable or disable the AHB1 clock for the specified GPIO port
+ */
+GPIO_FunctionStatus_t GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI)
 {
-    // Ignore invalid enable/disable macro values
+    // Validate enable/disable state before touching RCC registers
     if (EN_or_DI != ENABLE && EN_or_DI != DISABLE)
-        return;
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
     if (pGPIOx == GPIOA)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_GPIOA, EN_or_DI);
@@ -56,14 +59,21 @@ void GPIO_PeripheralClockControl(GPIO_RegDef_t *pGPIOx, uint8_t EN_or_DI)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_GPIOH, EN_or_DI);
     else if (pGPIOx == GPIOI)
         RCC_PeripheralClockControl(RCC_PERIPHERAL_GPIOI, EN_or_DI);
+    else
+        return GPIO_FUNC_STATUS_ERROR;
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
+/**
+ * @brief Validate and apply GPIO pin mode, speed, output type, pull resistors, and alternate function
+ */
+GPIO_FunctionStatus_t GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 {
     // Guard against NULL handle and invalid GPIO port base address
     if (pGPIO_Handle == NULL || GPIO_IsValidInstance(pGPIO_Handle->pGPIOx) == CLEAR)
-        return;
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
     GPIO_RegDef_t *pGPIOx = pGPIO_Handle->pGPIOx; // (x = A, B, ..., I)
     GPIO_Pin_t PinNumber = pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber;
@@ -74,21 +84,22 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
     GPIO_AltFn_t PinAltFuncMode = pGPIO_Handle->GPIO_PinConfig.GPIO_PinAltFunMode;
 
     // Validate all pin configuration ranges before enabling clock or modifying GPIO registers
-    if (PinNumber > GPIO_PIN_15 ||
-        PinMode > GPIO_PIN_MODE_ANALOG ||
-        PinPuPd > GPIO_PIN_PULLDOWN) // 0b11 is Reserved in GPIOx_PUPDR (RM0090 Section 8.4.4)
+    if ((uint32_t)PinNumber > (uint32_t)GPIO_PIN_15 ||
+        (uint32_t)PinMode > (uint32_t)GPIO_PIN_MODE_ANALOG ||
+        (uint32_t)PinPuPd > (uint32_t)GPIO_PIN_PULLDOWN) // 0b11 is Reserved in GPIOx_PUPDR (RM0090 Section 8.4.4)
     {
-        return;
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
     }
 
     if ((PinMode == GPIO_PIN_MODE_OUTPUT || PinMode == GPIO_PIN_MODE_ALTFN) &&
-        (PinOutputSpeed > GPIO_PIN_SPEED_VERYHIGH || PinOutputType > GPIO_PIN_OTYPE_OPENDRAIN))
+        ((uint32_t)PinOutputSpeed > (uint32_t)GPIO_PIN_SPEED_VERYHIGH ||
+         (uint32_t)PinOutputType > (uint32_t)GPIO_PIN_OTYPE_OPENDRAIN))
     {
-        return;
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
     }
 
-    if (PinMode == GPIO_PIN_MODE_ALTFN && PinAltFuncMode > GPIO_AF15)
-        return;
+    if (PinMode == GPIO_PIN_MODE_ALTFN && (uint32_t)PinAltFuncMode > (uint32_t)GPIO_AF15)
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
     // Enable clock for the GPIO peripheral
     GPIO_PeripheralClockControl(pGPIOx, ENABLE);
@@ -122,7 +133,7 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
     // Configure the alternate functionality
     if (PinMode == GPIO_PIN_MODE_ALTFN)
     {
-        if (PinNumber < GPIO_PIN_8)
+        if ((uint32_t)PinNumber < (uint32_t)GPIO_PIN_8)
         {
             uint32_t tempreg_afrl = pGPIOx->AFRL;
             tempreg_afrl &= ~(15U << ((uint32_t)PinNumber * 4U));
@@ -138,10 +149,15 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
             pGPIOx->AFRH = tempreg_afrh;
         }
     }
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-void GPIO_DeInit(GPIO_RegDef_t *pGPIOx)
+/**
+ * @brief Reset all registers of a GPIO port via RCC_AHB1RSTR
+ */
+GPIO_FunctionStatus_t GPIO_DeInit(GPIO_RegDef_t *pGPIOx)
 {
     if (pGPIOx == GPIOA)
         RCC_ResetPeripheral(RCC_PERIPHERAL_GPIOA);
@@ -161,15 +177,19 @@ void GPIO_DeInit(GPIO_RegDef_t *pGPIOx)
         RCC_ResetPeripheral(RCC_PERIPHERAL_GPIOH);
     else if (pGPIOx == GPIOI)
         RCC_ResetPeripheral(RCC_PERIPHERAL_GPIOI);
+    else
+        return GPIO_FUNC_STATUS_ERROR;
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
 uint8_t GPIO_ReadFrom_InputPin(GPIO_RegDef_t const *pGPIOx, GPIO_Pin_t PinNumber)
 {
-    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || PinNumber > GPIO_PIN_15)
+    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || (uint32_t)PinNumber > (uint32_t)GPIO_PIN_15)
         return CLEAR;
 
-    return (uint8_t)READ_BIT(pGPIOx->IDR, PinNumber);
+    return (uint8_t)READ_BIT(pGPIOx->IDR, (uint32_t)PinNumber);
 }
 
 
@@ -182,41 +202,65 @@ uint16_t GPIO_ReadFrom_InputPort(GPIO_RegDef_t const *pGPIOx)
 }
 
 
-void GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t Value)
+/**
+ * @brief Atomically drive a single GPIO output pin HIGH (SET) or LOW (CLEAR) via BSRR
+ */
+GPIO_FunctionStatus_t GPIO_WriteTo_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber, uint8_t Value)
 {
-    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || PinNumber > GPIO_PIN_15)
-        return;
+    if (GPIO_IsValidInstance(pGPIOx) == CLEAR ||
+        (uint32_t)PinNumber > (uint32_t)GPIO_PIN_15 ||
+        (Value != SET && Value != CLEAR))
+    {
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     // Use atomic BSRR register write (bits [15:0] set ODR bit, bits [31:16] reset ODR bit)
     if (Value == SET)
         pGPIOx->BSRR = (1U << (uint32_t)PinNumber);
-    else if (Value == CLEAR)
+    else
         pGPIOx->BSRR = (1U << ((uint32_t)PinNumber + 16U));
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-void GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value)
+/**
+ * @brief Write a 16-bit pattern to the entire GPIO output data register (ODR)
+ */
+GPIO_FunctionStatus_t GPIO_WriteTo_OutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value)
 {
     if (GPIO_IsValidInstance(pGPIOx) == CLEAR)
-        return;
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
     pGPIOx->ODR = Value;
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-void GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber)
+/**
+ * @brief Toggle a single GPIO output pin via BSRR to avoid whole-port ODR read-modify-write races
+ */
+GPIO_FunctionStatus_t GPIO_Toggle_OutputPin(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber)
 {
-    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || PinNumber > GPIO_PIN_15)
-        return;
+    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || (uint32_t)PinNumber > (uint32_t)GPIO_PIN_15)
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
-    pGPIOx->ODR ^= (1U << (uint32_t)PinNumber);
+    if (READ_BIT(pGPIOx->ODR, (uint32_t)PinNumber) == SET)
+        pGPIOx->BSRR = (1U << ((uint32_t)PinNumber + 16U));
+    else
+        pGPIOx->BSRR = (1U << (uint32_t)PinNumber);
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber)
+/**
+ * @brief Execute the RM0090 LCKK lock sequence and verify hardware lock confirmation
+ */
+GPIO_FunctionStatus_t GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber)
 {
-    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || PinNumber > GPIO_PIN_15)
-        return;
+    if (GPIO_IsValidInstance(pGPIOx) == CLEAR || (uint32_t)PinNumber > (uint32_t)GPIO_PIN_15)
+        return GPIO_FUNC_STATUS_INVALID_PARAMETER;
 
     // Preserve any previously locked pins while locking PinNumber via LCKK write sequence (RM0090 Section 8.4.8)
     uint32_t pin_mask = (pGPIOx->LCKR & 0xFFFFU) | (1U << (uint32_t)PinNumber);
@@ -225,12 +269,23 @@ void GPIO_LockPinConfig(GPIO_RegDef_t *pGPIOx, GPIO_Pin_t PinNumber)
     pGPIOx->LCKR = pin_mask;                              // Write 0: LCKK = '0' + LCK[15:0]
     pGPIOx->LCKR = pin_mask | (1U << GPIO_LCKR_LCKK_Pos); // Write 1: LCKK = '1' + LCK[15:0]
 
-    (void)pGPIOx->LCKR; // Read 1
-    (void)pGPIOx->LCKR; // Read 2 (optional confirmation read)
+    (void)pGPIOx->LCKR; // Mandatory read 1
+    uint32_t lock_state = pGPIOx->LCKR; // Confirmation read 2
+
+    if (READ_BIT(lock_state, GPIO_LCKR_LCKK_Pos) == CLEAR ||
+        READ_BIT(lock_state, (uint32_t)PinNumber) == CLEAR)
+    {
+        return GPIO_FUNC_STATUS_ERROR;
+    }
+
+    return GPIO_FUNC_STATUS_OK;
 }
 
 
-GPIO_PortCode_t GPIO_GetPortCode(GPIO_RegDef_t *pGPIOx)
+/**
+ * @brief Translate GPIO port pointer to SYSCFG EXTI port code (returns GPIO_PORT_CODE_INVALID on unknown port)
+ */
+GPIO_PortCode_t GPIO_GetPortCode(const GPIO_RegDef_t *pGPIOx)
 {
     if (pGPIOx == GPIOA)
         return GPIO_PORT_CODE_GPIOA;
@@ -250,6 +305,6 @@ GPIO_PortCode_t GPIO_GetPortCode(GPIO_RegDef_t *pGPIOx)
         return GPIO_PORT_CODE_GPIOH;
     else if (pGPIOx == GPIOI)
         return GPIO_PORT_CODE_GPIOI;
-    else
-        return GPIO_PORT_CODE_GPIOA;
+
+    return GPIO_PORT_CODE_INVALID;
 }
