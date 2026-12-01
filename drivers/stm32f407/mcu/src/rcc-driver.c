@@ -160,6 +160,9 @@ RCC_PLLClockSource_t RCC_GetPLLClockSource(void)
 }
 
 
+/**
+ * @brief Compute the current SYSCLK frequency in Hz from SWS and PLLCFGR
+ */
 uint32_t RCC_GetSystemClockFreq(void)
 {
     RCC_SystemClockSource_t source = RCC_GetSystemClockSource();
@@ -167,13 +170,15 @@ uint32_t RCC_GetSystemClockFreq(void)
         return 16000000U; // 16 MHz
     else if (source == RCC_SYSTEM_CLOCK_SOURCE_HSE)
         return HSE_VALUE; // Defined in rcc-driver.h
+    else if (source != RCC_SYSTEM_CLOCK_SOURCE_PLL)
+        return 0U;        // Guard against illegal SWS = 0b11 state
 
     uint32_t PLLM = (RCC->PLLCFGR >> RCC_PLLCFGR_PLLM_Pos) & 63U;
     uint32_t PLLN = (RCC->PLLCFGR >> RCC_PLLCFGR_PLLN_Pos) & 511U;
     uint32_t PLLP = 2U * (((RCC->PLLCFGR >> RCC_PLLCFGR_PLLP_Pos) & 3U) + 1U);
 
-    // Guard against division by zero / invalid PLLM (< 2 is illegal per RM0090 Section 7.3.2)
-    if (PLLM < 2U)
+    // Guard against division by zero and out-of-spec PLLM/PLLN ranges (RM0090 Section 7.3.2: PLLM in [2..63], PLLN in [50..432])
+    if (PLLM < 2U || PLLN < 50U || PLLN > 432U)
         return 0U;
 
     uint32_t pll_source = 16000000U;
@@ -191,7 +196,7 @@ uint32_t RCC_GetHCLKFreq(void)
     uint32_t system_clock = RCC_GetSystemClockFreq();
     uint32_t temp = ((RCC->CFGR >> RCC_CFGR_HPRE_Pos) & 15U);
 
-    if (temp <= 7)
+    if (temp <= 7U)
         return system_clock;
     
     return system_clock / AHB_Prescaler[temp - 8U];
@@ -203,7 +208,7 @@ uint32_t RCC_GetPCLK1Freq(void)
     uint32_t hclk = RCC_GetHCLKFreq();
     uint32_t temp = ((RCC->CFGR >> RCC_CFGR_PPRE1_Pos) & 7U);
 
-    if (temp <= 3)
+    if (temp <= 3U)
         return hclk;
 
     return hclk / APB_Prescaler[temp - 4U];
@@ -215,7 +220,7 @@ uint32_t RCC_GetPCLK2Freq(void)
     uint32_t hclk = RCC_GetHCLKFreq();
     uint32_t temp = ((RCC->CFGR >> RCC_CFGR_PPRE2_Pos) & 7U);
 
-    if (temp <= 3)
+    if (temp <= 3U)
         return hclk;
 
     return hclk / APB_Prescaler[temp - 4U];
@@ -230,83 +235,111 @@ uint32_t RCC_GetI2CClockFreq(void)
 
 uint8_t RCC_IsHSIReady(void)
 {
-    return READ_BIT(RCC->CR, RCC_CR_HSIRDY_Pos);
+    return (uint8_t)READ_BIT(RCC->CR, RCC_CR_HSIRDY_Pos);
 }
 
 
 uint8_t RCC_IsHSEReady(void)
 {
-    return READ_BIT(RCC->CR, RCC_CR_HSERDY_Pos);
+    return (uint8_t)READ_BIT(RCC->CR, RCC_CR_HSERDY_Pos);
 }
 
 
 uint8_t RCC_IsPLLReady(void)
 {
-    return READ_BIT(RCC->CR, RCC_CR_PLLRDY_Pos);
+    return (uint8_t)READ_BIT(RCC->CR, RCC_CR_PLLRDY_Pos);
 }
 
 
+/**
+ * @brief Safely switch SYSCLK source after verifying source parameter and oscillator readiness
+ */
 RCC_FunctionStatus_t RCC_SetSystemClock(RCC_SystemClockSource_t source)
 {
-    // Validate clock source via tempreg_cfgr BEFORE writing RCC->CFGR so an invalid
-    // parameter never accidentally resets SW[1:0] back to HSI (00)
-    uint32_t tempreg_cfgr = RCC->CFGR & ~(3U << RCC_CFGR_SW_Pos);
+    uint32_t sw_bits = 0U;
 
+    // Validate clock source enum AND verify that the target oscillator is ready before switching SW[1:0]
     if (source == RCC_SYSTEM_CLOCK_SOURCE_HSI)
-        tempreg_cfgr |= (0U << RCC_CFGR_SW_Pos);
+    {
+        if (RCC_IsHSIReady() == CLEAR)
+            return RCC_FUNC_STATUS_ERROR;
+        sw_bits = 0U;
+    }
     else if (source == RCC_SYSTEM_CLOCK_SOURCE_HSE)
-        tempreg_cfgr |= (1U << RCC_CFGR_SW_Pos);
+    {
+        if (RCC_IsHSEReady() == CLEAR)
+            return RCC_FUNC_STATUS_ERROR;
+        sw_bits = 1U;
+    }
     else if (source == RCC_SYSTEM_CLOCK_SOURCE_PLL)
-        tempreg_cfgr |= (2U << RCC_CFGR_SW_Pos);
+    {
+        if (RCC_IsPLLReady() == CLEAR)
+            return RCC_FUNC_STATUS_ERROR;
+        sw_bits = 2U;
+    }
     else
+    {
         return RCC_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
+    uint32_t tempreg_cfgr = RCC->CFGR & ~(3U << RCC_CFGR_SW_Pos);
+    tempreg_cfgr |= (sw_bits << RCC_CFGR_SW_Pos);
     RCC->CFGR = tempreg_cfgr;
+
     return RCC_FUNC_STATUS_OK;
 }
 
 
+/**
+ * @brief Enable or disable HSI, HSE, or Main PLL while preventing disabling an active clock
+ */
 RCC_FunctionStatus_t RCC_ClockSourceControl(RCC_SystemClockSource_t source, uint8_t EN_or_DI)
 {
+    // Validate enable/disable action and clock source enum upfront
     if (EN_or_DI != ENABLE && EN_or_DI != DISABLE)
         return RCC_FUNC_STATUS_INVALID_PARAMETER;
+
+    if (source != RCC_SYSTEM_CLOCK_SOURCE_HSI &&
+        source != RCC_SYSTEM_CLOCK_SOURCE_HSE &&
+        source != RCC_SYSTEM_CLOCK_SOURCE_PLL)
+    {
+        return RCC_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     if (EN_or_DI == ENABLE)
     {
         if (source == RCC_SYSTEM_CLOCK_SOURCE_HSI)
-        {
             SET_BIT(RCC->CR, RCC_CR_HSION_Pos);
-            return RCC_FUNC_STATUS_OK;
-        }
         else if (source == RCC_SYSTEM_CLOCK_SOURCE_HSE)
-        {
             SET_BIT(RCC->CR, RCC_CR_HSEON_Pos);
-            return RCC_FUNC_STATUS_OK;
-        }
-        else if (source == RCC_SYSTEM_CLOCK_SOURCE_PLL)
-        {
+        else
             SET_BIT(RCC->CR, RCC_CR_PLLON_Pos);
-            return RCC_FUNC_STATUS_OK;
-        }
+
+        return RCC_FUNC_STATUS_OK;
     }
-    else
+
+    // Prevent disabling the oscillator currently driving SYSCLK (RM0090 Section 7.3.1)
+    if (source == RCC_GetSystemClockSource())
+        return RCC_FUNC_STATUS_BUSY;
+
+    // Prevent disabling HSI/HSE while it is actively feeding an enabled Main PLL or PLLI2S
+    uint8_t pll_active = (uint8_t)(READ_BIT(RCC->CR, RCC_CR_PLLON_Pos) | READ_BIT(RCC->CR, RCC_CR_PLLI2SON_Pos));
+    if (pll_active != CLEAR)
     {
-        if (source == RCC_SYSTEM_CLOCK_SOURCE_HSI)
+        RCC_PLLClockSource_t pll_src = RCC_GetPLLClockSource();
+        if ((source == RCC_SYSTEM_CLOCK_SOURCE_HSI && pll_src == RCC_PLL_CLOCK_SOURCE_HSI) ||
+            (source == RCC_SYSTEM_CLOCK_SOURCE_HSE && pll_src == RCC_PLL_CLOCK_SOURCE_HSE))
         {
-            CLEAR_BIT(RCC->CR, RCC_CR_HSION_Pos);
-            return RCC_FUNC_STATUS_OK;
-        }
-        else if (source == RCC_SYSTEM_CLOCK_SOURCE_HSE)
-        {
-            CLEAR_BIT(RCC->CR, RCC_CR_HSEON_Pos);
-            return RCC_FUNC_STATUS_OK;
-        }
-        else if (source == RCC_SYSTEM_CLOCK_SOURCE_PLL)
-        {
-            CLEAR_BIT(RCC->CR, RCC_CR_PLLON_Pos);
-            return RCC_FUNC_STATUS_OK;
+            return RCC_FUNC_STATUS_BUSY;
         }
     }
 
-    return RCC_FUNC_STATUS_INVALID_PARAMETER;
+    if (source == RCC_SYSTEM_CLOCK_SOURCE_HSI)
+        CLEAR_BIT(RCC->CR, RCC_CR_HSION_Pos);
+    else if (source == RCC_SYSTEM_CLOCK_SOURCE_HSE)
+        CLEAR_BIT(RCC->CR, RCC_CR_HSEON_Pos);
+    else
+        CLEAR_BIT(RCC->CR, RCC_CR_PLLON_Pos);
+
+    return RCC_FUNC_STATUS_OK;
 }
