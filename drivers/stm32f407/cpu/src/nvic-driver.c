@@ -11,14 +11,21 @@
 
 /* ====================================================== APIs ====================================================== */
 
-void NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI)
+/**
+ * @brief Enable or disable a specific peripheral IRQ line in NVIC
+ */
+NVIC_FunctionStatus_t NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI)
 {
-    if (IRQNumber > IRQ_MAX_NUMBER)
-        return;
+    // Guard against out-of-range IRQ numbers and invalid enable/disable flags
+    if ((uint32_t)IRQNumber > (uint32_t)IRQ_MAX_NUMBER ||
+        (EN_or_DI != ENABLE && EN_or_DI != DISABLE))
+    {
+        return NVIC_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     /* Each ISER/ICER register controls 32 IRQs */
-    uint8_t reg_idx = (uint8_t)(IRQNumber / 32U);
-    uint8_t bit_pos = (uint8_t)(IRQNumber % 32U);
+    uint8_t reg_idx = (uint8_t)((uint32_t)IRQNumber / 32U);
+    uint8_t bit_pos = (uint8_t)((uint32_t)IRQNumber % 32U);
 
     if (EN_or_DI == ENABLE)
     {
@@ -29,7 +36,7 @@ void NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI)
          */
         NVIC->ISER[reg_idx] = (1U << bit_pos);
     }
-    else if (EN_or_DI == DISABLE)
+    else
     {
         /*
          * ICER is a write-1-to-clear register (writing 0 has no effect).
@@ -48,18 +55,29 @@ void NVIC_IRQ_InterruptConfig(IRQNumber_t IRQNumber, uint8_t EN_or_DI)
         __asm volatile ("dsb 0xF" ::: "memory");
         __asm volatile ("isb 0xF" ::: "memory");
     }
+
+    return NVIC_FUNC_STATUS_OK;
 }
 
 
-void NVIC_IRQ_PriorityConfig(IRQNumber_t IRQNumber, NVIC_PriorityLevel IRQPriority)
+/**
+ * @brief Set priority level (0..15) for a specific peripheral IRQ line in NVIC
+ */
+NVIC_FunctionStatus_t NVIC_IRQ_PriorityConfig(IRQNumber_t IRQNumber, NVIC_PriorityLevel IRQPriority)
 {
-    if (IRQNumber > IRQ_MAX_NUMBER || IRQPriority > NVIC_IRQ_MAX_PRIORITY)
-        return;
+    // Guard against out-of-range IRQ numbers and unimplemented priority levels (> 15)
+    if ((uint32_t)IRQNumber > (uint32_t)IRQ_MAX_NUMBER ||
+        (uint32_t)IRQPriority > (uint32_t)NVIC_IRQ_MAX_PRIORITY)
+    {
+        return NVIC_FUNC_STATUS_INVALID_PARAMETER;
+    }
 
     /*
      * STM32F407 implements only the upper 4 priority bits [7:4] per IRQ byte
      * (lower bits [3:0] are unimplemented and read-as-zero / writes-ignored).
      * Direct 8-bit assignment writes the priority atomically without read-modify-write.
      */
-    NVIC->IPR[IRQNumber] = (uint8_t)((IRQPriority & 0x0FU) << 4U);
+    NVIC->IPR[(uint32_t)IRQNumber] = (uint8_t)(((uint32_t)IRQPriority & 0x0FU) << 4U);
+
+    return NVIC_FUNC_STATUS_OK;
 }
